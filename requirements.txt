@@ -1,0 +1,8 @@
+# Tested together with Python 3.13
+pandas==3.0.5
+numpy==2.5.3
+scikit-learn==1.9.1
+catboost==1.2.10
+lightgbm==4.7.0
+matplotlib==3.11.2
+streamlit==1.68.0

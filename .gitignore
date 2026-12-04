@@ -1,0 +1,12 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.ipynb_checkpoints/
+catboost_info/
+.DS_Store
+
+# The raw Kaggle file is 229 MB - over GitHub's 100 MB limit.
+# Download it from Kaggle into data/raw/ (see README).
+data/raw/*.csv

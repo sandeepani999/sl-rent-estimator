@@ -1,0 +1,9 @@
+step,removed,rows_after
+All property ads,0,203874
+Keep house and apartment rentals,181474,22400
+Keep ads with a monthly rent in Rs,482,21918
+Remove exact duplicate ads (same text),924,20994
+Remove reposted units (same specs and rent),4218,16776
+Remove impossible values (domain rules),253,16523
+Remove extreme rent/sqft (train cut-offs Rs 4-647),157,16366
+Drop ads from months without a CCPI value,0,16366

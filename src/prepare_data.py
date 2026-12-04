@@ -1,10 +1,16 @@
 """
 STEP 1 - DATA PREPARATION (Sri Lanka monthly rent)
 Run:  python src/prepare_data.py
-In:   data/raw/properties.csv   (Sri Lanka Property Ads dataset, Kaggle - ikman.lk ads)
+In:   data/raw/properties.csv          (Sri Lanka Property Ads dataset, Kaggle - ikman.lk ads)
+      data/external/ccpi_monthly.csv   (official CCPI, DCS via CBSL)
 Out:  data/processed/rentals_clean.csv
+      reports/cleaning_log.csv         (rows removed at each step - used in the EDA notebook)
 
-Every step prints how many rows it removed. Copy those numbers into your report.
+NO LEAKAGE: the data is split by time (train = ads before CUTOFF, test = ads from CUTOFF).
+Every statistic learned FROM the data (imputation medians, outlier cut-offs, which
+locations are "rare") is computed on the TRAINING months only, then applied to both
+parts. Fixed rules based on domain knowledge (e.g. rent must be Rs 5,000-3,000,000)
+are not learned from data, so they are applied to all rows.
 """
 import ast
 import re
@@ -16,6 +22,8 @@ import pandas as pd
 RAW = Path("data/raw/properties.csv")
 CCPI = Path("data/external/ccpi_monthly.csv")   # official Colombo Consumer Price Index (DCS, via CBSL)
 OUT = Path("data/processed/rentals_clean.csv")
+LOG_OUT = Path("reports/cleaning_log.csv")
+CUTOFF = "2023-02-01"      # train = ads before this date, test = ads on/after it
 BASE_MONTH = "2023-02"     # all rents are converted to February 2023 prices
 LATEST_MONTH = "2026-11"   # latest published CCPI, used to estimate today's rent
 
@@ -28,10 +36,6 @@ AMENITIES = {
     "has_hot_water": r"hot\s*water|geyser",
     "has_garden":  r"garden",
 }
-
-
-def log(msg, before, after):
-    print(f"{msg:<55} -{before - after:>6,}  -> {after:>7,} rows")
 
 
 def parse_dict(text):
@@ -61,13 +65,22 @@ def furnishing(text):
     return "Not stated"
 
 
+LOG = []
+
+
+def log(msg, before, after):
+    print(f"{msg:<60} -{before - after:>6,}  -> {after:>7,} rows")
+    LOG.append({"step": msg, "removed": before - after, "rows_after": after})
+
+
 def build(df):
     n = len(df)
-    print(f"{'All property ads':<55} {'':>7}     {n:>7,} rows")
+    print(f"{'All property ads':<60} {'':>7}     {n:>7,} rows")
+    LOG.append({"step": "All property ads", "removed": 0, "rows_after": n})
 
     # 1. Keep only house and apartment RENTALS
     df = df[df["category"].isin(["House Rentals", "Apartment Rentals"])].copy()
-    log("Keep House Rentals + Apartment Rentals", n, len(df)); n = len(df)
+    log("Keep house and apartment rentals", n, len(df)); n = len(df)
 
     # 2. Target: monthly rent. Keep only prices stated per month.
     df = df[df["price"].astype(str).str.contains("/month", na=False)]
@@ -88,15 +101,16 @@ def build(df):
     df["posted_month"] = df["posted"].dt.strftime("%Y-%m")
 
     # 4. Remove reposts: (a) identical text, (b) the same unit posted again
-    #    (same type, location, rooms, size, land and rent). Keep the earliest post.
+    #    (same type, location, rooms, size, land and rent). Keep the EARLIEST post, so a
+    #    unit first seen in the training months cannot reappear in the test months.
     df = df.sort_values("posted")
     df = df.drop_duplicates(subset=["title", "ad_description", "price"])
     log("Remove exact duplicate ads (same text)", n, len(df)); n = len(df)
     spec = ["property_type", "location", "bedrooms", "bathrooms", "size_sqft", "land_perches", "rent_lkr"]
     df = df.drop_duplicates(subset=spec)
-    log("Remove reposted units (same specs + same rent)", n, len(df)); n = len(df)
+    log("Remove reposted units (same specs and rent)", n, len(df)); n = len(df)
 
-    # 5. Remove impossible values (typing errors), not genuine expensive homes
+    # 5. Remove impossible values (fixed domain rules, so applied to all rows)
     ok = (
         df["rent_lkr"].between(5_000, 3_000_000)
         & df["bedrooms"].between(1, 10)
@@ -105,13 +119,19 @@ def build(df):
         & (df["land_perches"].isna() | df["land_perches"].between(1, 400))
     )
     df = df[ok]
-    log("Remove impossible values", n, len(df)); n = len(df)
+    log("Remove impossible values (domain rules)", n, len(df)); n = len(df)
 
-    # 6. Rent per sqft sanity check: catches e.g. a rent typed per year or with extra zeros
+    # ---- time-based split: from here on, statistics come from TRAINING rows only
+    df["split"] = np.where(df["posted"] < pd.Timestamp(CUTOFF, tz="Asia/Colombo"), "train", "test")
+    tr = df["split"] == "train"
+
+    # 6. Rent per sqft: cut-offs learned from training ads, applied to all.
+    #    Catches rents typed per year, with extra zeros, or sizes typed wrongly.
     rps = df["rent_lkr"] / df["size_sqft"]
-    bad = rps.notna() & ~rps.between(rps.quantile(0.005), rps.quantile(0.995))
-    df = df[~bad]
-    log("Remove extreme rent-per-sqft (top/bottom 0.5%)", n, len(df)); n = len(df)
+    lo, hi = rps[tr].quantile(0.005), rps[tr].quantile(0.995)
+    df = df[rps.isna() | rps.between(lo, hi)]
+    log(f"Remove extreme rent/sqft (train cut-offs Rs {lo:.0f}-{hi:.0f})", n, len(df)); n = len(df)
+    tr = df["split"] == "train"
 
     # 7. Features from the description text (your own feature engineering)
     desc = (df["ad_title"].fillna("") + " " + df["ad_description"].fillna("")).str.lower()
@@ -119,19 +139,26 @@ def build(df):
     for col, pattern in AMENITIES.items():
         df[col] = desc.str.contains(pattern, regex=True).astype(int)
 
-    # 8. Missing values
-    #    size: median for the same type + bedroom count (a 3-bed house is like other 3-bed houses)
-    df["size_sqft"] = df["size_sqft"].fillna(
-        df.groupby(["property_type", "bedrooms"])["size_sqft"].transform("median"))
-    df["size_sqft"] = df["size_sqft"].fillna(df["size_sqft"].median())
+    # 8. Missing values - medians learned from training rows only
+    missing_size = int(df["size_sqft"].isna().sum())
+    size_med = df[tr].groupby(["property_type", "bedrooms"])["size_sqft"].median()
+    keys = pd.MultiIndex.from_frame(df[["property_type", "bedrooms"]])
+    df["size_sqft"] = df["size_sqft"].fillna(pd.Series(size_med.reindex(keys).to_numpy(), index=df.index))
+    df["size_sqft"] = df["size_sqft"].fillna(df.loc[tr, "size_sqft"].median())
     #    land size does not apply to apartments -> 0 is the true value, not "missing"
     df.loc[df["property_type"] == "Apartment", "land_perches"] = 0
-    df["land_perches"] = df["land_perches"].fillna(
-        df.groupby("bedrooms")["land_perches"].transform("median"))
+    missing_land = int(df["land_perches"].isna().sum())
+    land_med = df[tr].groupby("bedrooms")["land_perches"].median()
+    df["land_perches"] = df["land_perches"].fillna(df["bedrooms"].map(land_med))
+    df["land_perches"] = df["land_perches"].fillna(df.loc[tr, "land_perches"].median())
+    print(f"Filled {missing_size:,} missing sizes and {missing_land:,} missing land sizes "
+          f"(medians from training months)")
 
-    # 9. Rare locations -> "<district> - other" (too few ads to learn a price level)
-    counts = df["location"].value_counts()
-    rare = df["location"].map(counts) < 15
+    # 9. Rare locations -> "<district> - other". "Rare" = fewer than 15 TRAINING ads.
+    #    A location never seen in training is also grouped, so the model never meets
+    #    a brand-new category at test time.
+    train_counts = df.loc[tr, "location"].value_counts()
+    rare = df["location"].map(train_counts).fillna(0) < 15
     df.loc[rare, "location"] = df.loc[rare, "district"] + " - other"
     print(f"Grouped {int(rare.sum()):,} ads in rare locations into '<district> - other'")
 
@@ -146,12 +173,13 @@ def build(df):
     df["rent_est_nov2026"] = (df["rent_const_feb2023"] * ccpi[LATEST_MONTH] / ccpi[BASE_MONTH]).round(0)
     print(f"CCPI factor {BASE_MONTH} -> {LATEST_MONTH}: x{ccpi[LATEST_MONTH] / ccpi[BASE_MONTH]:.4f}")
 
-    keep = ["posted", "posted_month", "property_type", "district", "location", "bedrooms",
+    keep = ["posted", "posted_month", "split", "property_type", "district", "location", "bedrooms",
             "bathrooms", "size_sqft", "land_perches", "furnishing",
             *AMENITIES.keys(), "rent_lkr", "ccpi_at_post",
             "rent_const_feb2023", "rent_est_nov2026"]
     df = df[keep].reset_index(drop=True)
-    print(f"\nFinal dataset: {len(df):,} rows x {len(df.columns)} columns")
+    print(f"\nFinal dataset: {len(df):,} rows x {len(df.columns)} columns "
+          f"(train {int((df['split'] == 'train').sum()):,} | test {int((df['split'] == 'test').sum()):,})")
     return df
 
 
@@ -160,4 +188,6 @@ if __name__ == "__main__":
     clean = build(raw)
     OUT.parent.mkdir(parents=True, exist_ok=True)
     clean.to_csv(OUT, index=False)
-    print(f"Saved -> {OUT}")
+    LOG_OUT.parent.mkdir(parents=True, exist_ok=True)
+    pd.DataFrame(LOG).to_csv(LOG_OUT, index=False)
+    print(f"Saved -> {OUT} and {LOG_OUT}")

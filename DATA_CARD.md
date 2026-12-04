@@ -16,8 +16,9 @@ Ad text, titles, addresses, user IDs and phone numbers are **not** included; onl
 fields and yes/no amenity flags derived from the text are kept.
 
 ## Size
-- Raw property ads: 203,874 → house + apartment rentals: 22,400 → **final: 16,357 rows, 20 columns**
-- 12,285 houses, 4,072 apartments; 94 location groups; mostly Colombo (13,254) and Gampaha (1,716)
+- Raw property ads: 203,874 → house + apartment rentals: 22,400 → **final: 16,366 rows, 21 columns**
+- Time-based split (column `split`): **train 10,740** ads (Sep 2022 – Jan 2023), **test 5,626** ads (Feb – Apr 2023)
+- 12,285 houses, 4,081 apartments; 89 location groups; mostly Colombo (13,263) and Gampaha (1,716)
 
 ## Cleaning applied (rows removed)
 | Step | Removed |
@@ -27,10 +28,17 @@ fields and yes/no amenity flags derived from the text are kept.
 | Exact duplicate ads (same text) | 924 |
 | Reposted units (same type, location, rooms, size, land, rent) | 4,218 |
 | Impossible values (rent < Rs 5,000 or > Rs 3 M; rooms outside 1–10; size outside 150–20,000 sqft; land outside 1–400 perches) | 253 |
-| Extreme rent per sqft (top/bottom 0.5%) | 166 |
+| Extreme rent per sqft (outside the 0.5%–99.5% range of **training** ads: Rs 4–647 per sqft) | 157 |
 
-Missing house size → median for the same property type and bedroom count.
-Apartments → land size set to 0 (not applicable). Locations with < 15 ads → "<district> - other".
+No size or land values were missing in the rental ads; median imputation (by property type and
+bedrooms) is kept as a safeguard for new data. Apartments → land size set to 0 (not applicable).
+Locations with < 15 **training** ads → "<district> - other".
+
+**Leakage prevention:** every statistic learned from the data (outlier cut-offs, imputation
+medians, which locations count as rare) is computed on the **training months only** and then
+applied to all rows. Fixed domain rules (e.g. rent between Rs 5,000 and Rs 3,000,000) are applied
+to all rows. Reposts are de-duplicated keeping the earliest post, so a unit first advertised in a
+training month cannot reappear in the test months.
 
 ## Inflation adjustment
 `rent_const_feb2023 = rent_lkr × CCPI(Feb 2023) / CCPI(month posted)`
@@ -47,6 +55,7 @@ November 2022 ≈ 187.0; the spliced value is 187.3 (0.15% difference).
 |---|---|---|---|
 | posted | datetime | When the ad was posted (Asia/Colombo) | 2023-01-14 10:22 |
 | posted_month | text | Year-month of posting | 2023-01 |
+| split | text | `train` (before 1 Feb 2023) or `test` (from 1 Feb 2023) | train |
 | property_type | text | House or Apartment | House |
 | district | text | District | Colombo |
 | location | text | Town/area (rare ones grouped) | Dehiwala |

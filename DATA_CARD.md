@@ -1,0 +1,75 @@
+# Data Card – Sri Lanka Residential Rents, Inflation-Adjusted (ikman.lk ads 2022–23 + CCPI)
+
+## Summary
+Each row is one **house or apartment rental advertisement** posted on ikman.lk, Sri Lanka's
+largest classifieds platform, between September 2022 and April 2023. Each rent is also expressed
+in **constant February 2023 prices** using the official Colombo Consumer Price Index (CCPI), and
+as an **indicative November 2026 estimate**.
+
+## Sources
+| Part | Source | Licence / terms |
+|---|---|---|
+| Rental ads | *Sri Lanka Property Ads Dataset* (Kaggle), compiled by Oshan Mudannayake from public ikman.lk ads. Cite as: Oshan Mudannayake. (2022). *Sri Lanka Property Ads Dataset* [Data set]. Kaggle. https://doi.org/10.34740/KAGGLE/DS/2369689 | **ODC Attribution License (ODC-By)**: sharing and derived datasets allowed with attribution. The Kaggle page also states that ownership of the advertisements belongs to their original posters, so this derived dataset keeps no ad text, only structured facts and yes/no flags. |
+| Price index | Colombo Consumer Price Index, compiled by the Department of Census and Statistics (DCS); values taken from Central Bank of Sri Lanka press releases and Weekly Economic Indicators (see `data/external/ccpi_monthly.csv`) | Official public statistics |
+
+Ad text, titles, addresses, user IDs and phone numbers are **not** included; only structured
+fields and yes/no amenity flags derived from the text are kept.
+
+## Size
+- Raw property ads: 203,874 → house + apartment rentals: 22,400 → **final: 16,357 rows, 20 columns**
+- 12,285 houses, 4,072 apartments; 94 location groups; mostly Colombo (13,254) and Gampaha (1,716)
+
+## Cleaning applied (rows removed)
+| Step | Removed |
+|---|---|
+| Not a house/apartment rental | 181,474 |
+| Rent not stated per month | 482 |
+| Exact duplicate ads (same text) | 924 |
+| Reposted units (same type, location, rooms, size, land, rent) | 4,218 |
+| Impossible values (rent < Rs 5,000 or > Rs 3 M; rooms outside 1–10; size outside 150–20,000 sqft; land outside 1–400 perches) | 253 |
+| Extreme rent per sqft (top/bottom 0.5%) | 166 |
+
+Missing house size → median for the same property type and bedroom count.
+Apartments → land size set to 0 (not applicable). Locations with < 15 ads → "<district> - other".
+
+## Inflation adjustment
+`rent_const_feb2023 = rent_lkr × CCPI(Feb 2023) / CCPI(month posted)`
+`rent_est_nov2026  = rent_const_feb2023 × CCPI(Nov 2026) / CCPI(Feb 2023)`  (factor ×1.1166)
+
+The DCS rebased the CCPI from 2013=100 to 2021=100 in February 2023. Months before January 2023
+were published only on the old base, so they were **spliced** onto the new base using January
+2023, which was published on both (244.3 old base = 188.6 new base; link factor 0.7720).
+Check: the official November 2023 value (193.4) and its year-on-year inflation (3.4%) imply
+November 2022 ≈ 187.0; the spliced value is 187.3 (0.15% difference).
+
+## Columns
+| Column | Type | Description | Example |
+|---|---|---|---|
+| posted | datetime | When the ad was posted (Asia/Colombo) | 2023-01-14 10:22 |
+| posted_month | text | Year-month of posting | 2023-01 |
+| property_type | text | House or Apartment | House |
+| district | text | District | Colombo |
+| location | text | Town/area (rare ones grouped) | Dehiwala |
+| bedrooms | int | Number of bedrooms | 3 |
+| bathrooms | int | Number of bathrooms | 2 |
+| size_sqft | float | Floor area in sqft | 1500 |
+| land_perches | float | Land size (0 for apartments) | 8 |
+| furnishing | text | Furnished / Semi-furnished / Unfurnished / Not stated (from ad text) | Furnished |
+| has_ac, has_parking, has_pool, has_gym, has_hot_water, has_garden | 0/1 | Mentioned in the ad text | 1 |
+| rent_lkr | float | **Advertised monthly rent (Rs)** | 70000 |
+| ccpi_at_post | float | CCPI (2021=100) in the posting month | 188.60 |
+| rent_const_feb2023 | float | **Target**: rent in February 2023 prices | 70000 |
+| rent_est_nov2026 | float | Indicative rent in November 2026 prices | 78164 |
+
+## Known limitations
+- **Asking** prices, not agreed rents.
+- Ads cover only ~6 months (Sept 2022 – Apr 2023); long-term trends cannot be learned.
+- The CCPI measures **all** consumer prices in urban Colombo, not rents specifically. Rents may
+  have risen faster or slower, so `rent_est_nov2026` is an **estimate**, not an observed price.
+- The CCPI "Housing, Water, Electricity, Gas and Other Fuels" group was **not** used because it is
+  dominated by utility tariffs, which moved very differently from rents.
+- Heavily weighted towards Colombo and Gampaha; other districts have few ads.
+- Amenity flags come from keyword matching and can miss or misread some ads.
+
+## Intended use
+Teaching and research; an indicative rent guide. Not an official valuation.

@@ -1,0 +1,11 @@
+month,ccpi_2021_base,ccpi_2013_base,method,source
+2022-09,188.91,244.7,spliced: 2013-base value x (188.6/244.3),CBSL press release 31 Oct 2022 (CCPI 2013=100)
+2022-10,188.21,243.8,spliced: 2013-base value x (188.6/244.3),CBSL press release 31 Oct 2022 (CCPI 2013=100)
+2022-11,187.29,242.6,spliced: 2013-base value x (188.6/244.3),CBSL press release 30 Dec 2022 (CCPI 2013=100)
+2022-12,187.75,243.2,spliced: 2013-base value x (188.6/244.3),CBSL press release 30 Dec 2022 (CCPI 2013=100)
+2023-01,188.6,244.3,official 2021=100 value,DCS CCPI release Jan 2023 (2013=100); CBSL Weekly Economic Indicators 3 Mar 2023 (2021=100)
+2023-02,189.5,,official 2021=100 value,CBSL Weekly Economic Indicators 3 Mar 2023 (2021=100)
+2023-03,195.0,,official 2021=100 value,CBSL Weekly Economic Indicators 31 Mar 2023 (2021=100)
+2023-04,192.3,,official 2021=100 value,CBSL press release 28 Apr 2023 (2021=100)
+2026-10,209.9,,official 2021=100 value,CBSL press release 30 Oct 2026 (2021=100)
+2026-11,211.6,,official 2021=100 value,"CBSL release on November 2026 inflation (2021=100), as reported 3 Dec 2026"

@@ -359,5 +359,11 @@
     "l2_leaf_reg": 3,
     "bagging_temperature": 0
   },
-  "n_rows": 16366
+  "n_rows": 16366,
+  "test_metrics": {
+    "MAE_LKR": 41317.818,
+    "RMSE_LKR": 102672.388,
+    "MAPE_%": 30.82,
+    "R2": 0.729
+  }
 }

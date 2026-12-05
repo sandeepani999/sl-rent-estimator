@@ -2,11 +2,16 @@
 STEP 2 - TRAIN, TUNE AND COMPARE MODELS (monthly rent)
 Run:  python src/train.py
 In:   data/processed/rentals_clean.csv
-Out:  models/catboost_model.cbm      <- the model the app uses
-      models/metadata.json           <- dropdown values + error size for the app
+Out:  models/challenger/catboost_model.cbm + metadata.json   <- the NEW model (challenger)
       reports/metrics.csv            <- the comparison table for your report
+      reports/tuning_trials.csv      <- every hyperparameter combination tried
       reports/figures/*.png          <- charts for the report and slides
+
+Then run:  python -m src.gate
+The gate compares the challenger with the current champion (models/) and promotes it
+only if it is better. The app and the API always use the champion in models/.
 """
+from datetime import datetime, timezone
 import json
 import time
 from pathlib import Path
@@ -160,7 +165,9 @@ table = pd.DataFrame(results).round(3)
 table.to_csv(REPORTS / "metrics.csv", index=False)
 print("\n", table.to_string(index=False))
 
-best.save_model(MODELS / "catboost_model.cbm")
+CHALLENGER = MODELS / "challenger"
+CHALLENGER.mkdir(parents=True, exist_ok=True)
+best.save_model(CHALLENGER / "catboost_model.cbm")
 
 test_pred = np.expm1(best.predict(X_test))
 test_true = np.expm1(y_test)
@@ -179,8 +186,11 @@ metadata = {
     "test_median_ape_pct": float(100 * np.median(abs_pct_err)),
     "best_params": best_params,
     "n_rows": int(len(df)),
+    "trained_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+    "test_metrics": {k: float(res[k]) for k in ["MAE_LKR", "RMSE_LKR", "MAPE_%", "R2"]},
 }
-(MODELS / "metadata.json").write_text(json.dumps(metadata, indent=2, default=str))
+(CHALLENGER / "metadata.json").write_text(json.dumps(metadata, indent=2, default=str))
+print(f"\nChallenger saved to {CHALLENGER}/  ->  now run:  python -m src.gate")
 
 # ---------------------------------------------------------------- 7. Figures
 # (a) Model comparison

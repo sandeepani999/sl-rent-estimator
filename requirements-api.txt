@@ -1,0 +1,7 @@
+# Minimal set for the Docker image of the REST API (deployed on Render).
+pandas==3.0.5
+numpy==2.5.3
+catboost==1.2.10
+fastapi==0.165.1
+pydantic==2.13.5
+uvicorn==0.55.0

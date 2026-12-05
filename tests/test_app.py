@@ -39,3 +39,18 @@ def test_performance_page_renders():
                              default_timeout=120).run()
     assert titles(at) == ["Model performance"] and not at.exception
     assert len(at.metric) == 3
+
+
+def test_apartment_hides_land(at):
+    at.radio(key="ptype").set_value("Apartment").run()
+    assert not any(n.key == "land" for n in at.number_input)          # land field hidden
+    click(at, "Estimate rent")
+    assert at.session_state["raw"]["land_perches"] == 0.0 and "result" in at.session_state["bd"]
+
+
+def test_changed_inputs_mark_estimate_outdated(at):
+    click(at, "Estimate rent")                                        # now on page 2
+    at.session_state["beds"] = 4                                      # the form changes afterwards
+    at.run()
+    assert any("Outdated" in w.value for w in at.warning)
+    assert not any(b.label == "See your estimate →" for b in at.button)   # old result hidden

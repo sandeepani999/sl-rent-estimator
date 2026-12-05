@@ -1,0 +1,11 @@
+# Render Blueprint (infrastructure as code): the REST API as a free Docker web service.
+# Render deploys main only after the GitHub CI checks pass.
+services:
+  - type: web
+    name: sl-rent-api
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    autoDeployTrigger: checksPass

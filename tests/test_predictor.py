@@ -97,3 +97,81 @@ def test_contract_rejects_bad_input(p, bad):
 
 def test_version_is_stable(p):
     assert p.version == RentPredictor("models").version and len(p.version) == 12
+
+
+# ---------------------------------------------------------------- added for model v2.1
+APARTMENT = {**HOUSE, "property_type": "Apartment", "location": "Colombo 3", "land_perches": 0}
+
+
+def test_apartment_land_ignored_and_never_a_factor(p):
+    a = p.predict_one({**APARTMENT, "land_perches": 50})
+    b = p.predict_one(APARTMENT)
+    assert a["rent_feb2023"] == b["rent_feb2023"]                  # land makes no difference
+    for desc in [None, AD]:
+        names = [f["feature"] for f in p.predict_one({**APARTMENT, "description": desc})["top_factors"]]
+        assert "Land size" not in names
+
+
+def test_house_without_land_rejected_with_clear_reason(p):
+    with pytest.raises(InvalidInput, match="a house needs a land size"):
+        p.validate({**HOUSE, "land_perches": 0})
+
+
+@pytest.mark.parametrize("bad", [{"bedrooms": 11}, {"size_sqft": 999_999}])
+def test_contract_rejects_more_out_of_range(p, bad):
+    with pytest.raises(InvalidInput):
+        p.validate({**HOUSE, **bad})
+
+
+def test_range_and_ccpi_estimate(p):
+    for raw in [HOUSE, APARTMENT, {**HOUSE, "description": AD}]:
+        r = p.predict_one(raw)
+        for lo, hi in [r["range_50_feb2023"], r["range_80_feb2023"]]:
+            assert 0 < lo < r["rent_feb2023"] < hi
+        factor = p.meta["ccpi_factor_to_latest"]
+        assert abs(r["rent_ccpi_adjusted_estimate"] - r["rent_feb2023"] * factor) <= 1   # rounding only
+
+
+def test_monotonic_sanity(p):
+    small = p.predict_one({**HOUSE, "size_sqft": 1000})["rent_feb2023"]
+    large = p.predict_one({**HOUSE, "size_sqft": 3000})["rent_feb2023"]
+    assert large >= small
+    colombo7 = p.predict_one({**HOUSE, "location": "Colombo 7"})["rent_feb2023"]
+    kurunegala = p.predict_one({**HOUSE, "district": "Kurunegala", "location": "Kurunegala City"})
+    assert colombo7 > kurunegala["rent_feb2023"]
+
+
+@pytest.mark.parametrize("desc, mode", [
+    ("", "form only"), ("   \n\t ", "form only"),
+    ("කොළඹ නිවසක් කුලියට. කාමර තුනක්.", "with ad description"),       # Sinhala only
+    ("Spacious house near the main road. " * 280 + "x" * 200, "with ad description"),  # 10,000 chars
+])
+def test_description_edge_cases_work(p, desc, mode):
+    if len(desc) > 100:
+        desc = desc[:10_000]
+        assert len(desc) == 10_000
+    r = p.predict_one({**HOUSE, "description": desc})
+    assert r["mode"] == mode and r["rent_feb2023"] > 0
+
+
+def test_keyword_ticked_and_found_counts_once(p):
+    """Ticking 'Luxury' AND writing it in the text = writing it only: the flag is just 1."""
+    ticked = p.predict_one({**HOUSE, "kw_luxury": 1, "description": "luxury house"})
+    found = p.predict_one({**HOUSE, "description": "luxury house"})
+    assert "'Luxury'" not in ticked["detected_in_description"]          # already ticked: not "found"
+    assert "'Luxury'" in found["detected_in_description"]
+    assert ticked["rent_feb2023"] == found["rent_feb2023"]
+
+
+def test_warnings_for_odd_but_possible_inputs(p):
+    assert p.predict_one(HOUSE)["warnings"] == []
+    tiny = p.predict_one({**HOUSE, "bedrooms": 4, "size_sqft": 500})          # 125 sqft per bedroom
+    assert tiny["rent_feb2023"] > 0 and any("per bedroom" in w for w in tiny["warnings"])
+    baths = p.predict_one({**HOUSE, "bedrooms": 2, "bathrooms": 5})
+    assert any("bathrooms" in w for w in baths["warnings"])
+
+
+def test_description_type_mismatch_keeps_form_value(p):
+    r = p.predict_one({**HOUSE, "description": "Spacious apartment on the 5th floor with a lift"})
+    assert any("form value was used" in w for w in r["warnings"])
+    assert r["rent_feb2023"] > 0

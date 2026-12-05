@@ -23,7 +23,7 @@ as an **indicative November 2026 estimate**.
 | SHA-256 | `30f0c910fa04b4a7ea8535ab79c5e59a4a2c4c7440b84231e17440ddff2a6c97` (CRC-32 `7bedd6b1`, matches the zip entry) |
 | Posting dates covered | 2022-09-07 to 2023-04-01 (UTC) |
 | Inflation data | `data/external/ccpi_monthly.csv`: DCS Colombo Consumer Price Index from CBSL releases (source per month in the file) |
-| Code | `src/prepare_data.py` (git commit `9595d79` onward); `python -m src.prepare_data` rebuilds every file from the raw file |
+| Code | `src/prepare_data.py` and `src/features.py` (exact version: `git log -1 -- src/prepare_data.py`); `python -m src.prepare_data` rebuilds every file from the raw file |
 
 Lineage, raw → published (from `reports/cleaning_log.csv`):
 

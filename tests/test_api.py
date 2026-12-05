@@ -1,0 +1,52 @@
+"""The REST API: endpoints, validation and monitoring counters."""
+import pytest
+from fastapi.testclient import TestClient
+
+from api.main import app
+
+HOUSE = {"property_type": "House", "district": "Colombo", "location": "Dehiwala",
+         "bedrooms": 3, "bathrooms": 2, "size_sqft": 1500, "land_perches": 8}
+
+
+@pytest.fixture(scope="module")
+def client():
+    return TestClient(app)
+
+
+def test_health(client):
+    r = client.get("/health")
+    assert r.status_code == 200 and r.json()["status"] == "healthy"
+
+
+def test_version(client):
+    body = client.get("/version").json()
+    assert body["model"] == "CatBoostRegressor" and body["training_rows"] > 10_000
+
+
+def test_predict_ok(client):
+    r = client.post("/predict", json=HOUSE)
+    assert r.status_code == 200
+    assert r.json()["rent_feb2023"] > 0
+
+
+@pytest.mark.parametrize("bad", [
+    {"bedrooms": 0},                    # out of range (Pydantic)
+    {"property_type": "Castle"},        # not an allowed value (Pydantic)
+    {"district": "Atlantis"},           # unknown category (data contract)
+    {"rent_lkr": 75000},                # target sent as input -> leakage guard
+])
+def test_predict_rejects_bad_input(client, bad):
+    assert client.post("/predict", json={**HOUSE, **bad}).status_code == 422
+
+
+def test_batch_accepts_good_rejects_bad(client):
+    items = [HOUSE, {**HOUSE, "bedrooms": 50}, {**HOUSE, "property_type": "Apartment",
+                                                  "location": "Colombo 3"}]
+    body = client.post("/predict/batch", json={"items": items}).json()
+    assert body["accepted"] == 2 and body["rejected"] == 1
+    assert body["rejections"][0]["index"] == 1
+
+
+def test_monitoring_counts(client):
+    body = client.get("/monitoring/summary").json()
+    assert body["predictions"] >= 3 and body["rejected_inputs"] >= 4

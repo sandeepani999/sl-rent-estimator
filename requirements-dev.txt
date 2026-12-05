@@ -1,0 +1,5 @@
+# Testing, linting and monitoring (local + GitHub Actions CI). Install after requirements.txt.
+pytest==9.2.0
+httpx==0.29.0
+ruff==0.17.6
+evidently==0.7.23

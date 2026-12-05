@@ -2,6 +2,9 @@
 pandas==3.0.5
 numpy==2.5.3
 catboost==1.2.10
+lightgbm==4.7.0
+scikit-learn==1.9.1
+joblib==1.6.0
 fastapi==0.165.1
 pydantic==2.13.5
 uvicorn==0.55.0

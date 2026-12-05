@@ -36,14 +36,15 @@ log = logging.getLogger("rent-api")
 predictor = RentPredictor("models")
 STARTED = datetime.now(timezone.utc)
 STATS = {"requests": 0, "predictions": 0, "rejected": 0, "latency_ms_total": 0.0,
-         "rent_sum": 0.0, "by_type": Counter(), "by_district": Counter()}
+         "rent_sum": 0.0, "by_type": Counter(), "by_district": Counter(), "by_mode": Counter()}
 
 app = FastAPI(
     title="Sri Lanka Rent Estimator API",
     version=predictor.version,
     description="Estimates monthly rent for houses and apartments in Sri Lanka. "
-                "CatBoost model trained on ikman.lk rental ads (Sep 2022 – Apr 2023), "
-                "CCPI-adjusted. Asking-price estimates, not valuations.",
+                "LightGBM + CatBoost models trained on ikman.lk rental ads (Sep 2022 - Apr 2023), "
+                "CCPI-adjusted. Send the ad description for a sharper estimate. "
+                "Asking-price estimates, not valuations.",
 )
 
 
@@ -81,6 +82,22 @@ class RentRequest(BaseModel):
     has_gym: bool = False
     has_hot_water: bool = False
     has_garden: bool = False
+    # Model v2 keyword flags (what the ad says about quality, layout or use)
+    kw_luxury: bool = False
+    kw_sea_view: bool = False
+    kw_brand_new: bool = False
+    kw_upstairs: bool = False
+    kw_ground_floor: bool = False
+    kw_servant_room: bool = False
+    kw_office_use: bool = False
+    kw_two_storey: bool = False
+    kw_annex: bool = False
+    kw_security: bool = False
+    kw_lift: bool = False
+    description: str | None = Field(
+        default=None, max_length=10_000,
+        description="Optional: the ad's title/description. Enables the more accurate text model "
+                    "and switches on amenities/keywords it mentions.")
 
 
 class BatchRequest(BaseModel):
@@ -94,6 +111,8 @@ def _record(row: dict, result: dict, latency_ms: float):
     STATS["rent_sum"] += result["rent_feb2023"]
     STATS["by_type"][row["property_type"]] += 1
     STATS["by_district"][row["district"]] += 1
+    STATS["by_mode"][result["mode"]] += 1
+    row = {k: v for k, v in row.items() if k != "description"}   # do not log users' free text
     # One JSON line per prediction: inputs, output, model version, latency.
     # Render keeps these in its log stream; they are the raw material for drift monitoring.
     log.info(json.dumps({"event": "prediction", "time": datetime.now(timezone.utc).isoformat(),
@@ -109,10 +128,13 @@ def health():
 @app.get("/version")
 def version():
     m = predictor.meta
-    return {"model_version": predictor.version, "model": "CatBoostRegressor",
+    return {"model_version": predictor.version, "generation": m.get("model_generation"),
             "trained_on": m.get("data_period"), "training_rows": m.get("n_rows"),
-            "test_metrics": m.get("test_metrics"), "best_params": m.get("best_params"),
-            "ccpi_latest_month": m.get("ccpi_latest_month")}
+            "modes": {k: {"model": v["model"], "test_metrics": v["test_metrics"],
+                          "range_coverage_on_test": {"50%": v["test_coverage_50"],
+                                                     "80%": v["test_coverage_80"]}}
+                      for k, v in m["modes"].items()},
+            "best_params": m.get("best_params"), "ccpi_latest_month": m.get("ccpi_latest_month")}
 
 
 @app.post("/predict")
@@ -155,5 +177,5 @@ def monitoring_summary():
             "requests": STATS["requests"], "predictions": n, "rejected_inputs": STATS["rejected"],
             "avg_latency_ms": round(STATS["latency_ms_total"] / n, 1) if n else None,
             "avg_predicted_rent_feb2023": round(STATS["rent_sum"] / n, 0) if n else None,
-            "by_property_type": dict(STATS["by_type"]),
+            "by_property_type": dict(STATS["by_type"]), "by_mode": dict(STATS["by_mode"]),
             "top_districts": dict(STATS["by_district"].most_common(5))}

@@ -11,3 +11,4 @@ tests
 models/challenger
 catboost_info
 .github
+models/archive

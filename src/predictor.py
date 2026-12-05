@@ -2,6 +2,12 @@
 Shared prediction logic, used by BOTH the Streamlit app (app.py) and the API (api/main.py),
 so every input is validated and every prediction is made in exactly the same way.
 
+Two serving modes (model v2):
+  form only         the user fills in the form          -> "structured" model
+  with description  the user also pastes the ad text    -> "full" model: the text adds a
+                    text score (TF-IDF + Ridge) and switches on any amenity/keyword flags
+                    found in it, using the SAME rules as training (src/features.py)
+
 The "data contract" (LIMITS + allowed categories) mirrors the cleaning rules in
 src/prepare_data.py: the model only ever receives inputs that look like its training data.
 """
@@ -9,9 +15,11 @@ import hashlib
 import json
 from pathlib import Path
 
+import joblib
 import numpy as np
 import pandas as pd
-from catboost import CatBoostRegressor, Pool
+
+from src.features import FLAGS, LABELS, TEXT_SCORE, ad_text, furnishing, text_flags
 
 # Same domain rules as prepare_data.py step 5
 LIMITS = {
@@ -20,14 +28,8 @@ LIMITS = {
     "size_sqft": (150, 20_000),
     "land_perches": (1, 400),          # houses only; apartments always 0
 }
-AMENITIES = ["has_ac", "has_parking", "has_pool", "has_gym", "has_hot_water", "has_garden"]
-LABELS = {
-    "property_type": "Property type", "district": "District", "location": "Area",
-    "furnishing": "Furnishing", "bedrooms": "Bedrooms", "bathrooms": "Bathrooms",
-    "size_sqft": "Floor area", "land_perches": "Land size", "has_ac": "Air conditioning",
-    "has_parking": "Parking", "has_pool": "Swimming pool", "has_gym": "Gym",
-    "has_hot_water": "Hot water", "has_garden": "Garden",
-}
+MAX_DESCRIPTION = 10_000               # characters
+MODE_NAMES = {"structured": "form only", "full": "with ad description"}
 
 
 class InvalidInput(ValueError):
@@ -37,12 +39,12 @@ class InvalidInput(ValueError):
 class RentPredictor:
     def __init__(self, model_dir="models"):
         model_dir = Path(model_dir)
-        model_path = model_dir / "catboost_model.cbm"
-        self.model = CatBoostRegressor()
-        self.model.load_model(str(model_path))
-        self.meta = json.loads((model_dir / "metadata.json").read_text())
-        self.features = self.meta["features"]
-        self.cat_features = self.meta["cat_features"]
+        model_path = model_dir / "model.joblib"
+        bundle = joblib.load(model_path)
+        self.models = {"structured": bundle["structured"], "full": bundle["full"]}
+        self.text_model = bundle["text_model"]
+        self.meta = json.loads((model_dir / "metadata.json").read_text(encoding="utf-8"))
+        self.features = self.meta["features_structured"]
         self.options = self.meta["options"]
         self.locations_by_district = self.meta["locations_by_district"]
         # Model version = first 12 characters of the model file's SHA-256 hash.
@@ -51,7 +53,7 @@ class RentPredictor:
 
     # ------------------------------------------------------------------ data contract
     def validate(self, raw: dict) -> dict:
-        """Check one input against the data contract and return a clean feature row.
+        """Check one input against the data contract and return a clean row.
         Raises InvalidInput with a readable message if anything is wrong."""
         row = dict(raw)
         for col in ["property_type", "furnishing"]:
@@ -93,34 +95,79 @@ class RentPredictor:
                 raise InvalidInput(f"land_perches: {land:g} is outside the allowed range {lo}-{hi}")
             row["land_perches"] = land
 
-        for col in AMENITIES:
+        for col in FLAGS:                           # amenities + keywords: missing means "no"
             row[col] = int(bool(row.get(col, 0)))
-        return {f: row[f] for f in self.features}
+
+        desc = row.get("description")
+        if desc is not None and not isinstance(desc, str):
+            raise InvalidInput("description must be text")
+        desc = (desc or "").strip()
+        if len(desc) > MAX_DESCRIPTION:
+            raise InvalidInput(f"description is longer than {MAX_DESCRIPTION:,} characters")
+        clean = {f: row[f] for f in self.features}
+        clean["description"] = desc or None
+        return clean
 
     # ------------------------------------------------------------------ prediction
-    def predict(self, rows: list[dict], explain: bool = False) -> list[dict]:
-        """rows must already be validated. Returns one result dict per row."""
-        X = pd.DataFrame(rows)[self.features]
-        rent_base = np.expm1(self.model.predict(X))              # Feb-2023 prices
-        err = self.meta["test_median_ape_pct"] / 100
-        factor = self.meta["ccpi_factor_to_latest"]
-        out = [{
-            "rent_feb2023": round(float(r), 0),
-            "range_feb2023": [round(float(r * (1 - err)), 0), round(float(r * (1 + err)), 0)],
-            "rent_ccpi_adjusted_estimate": round(float(r * factor), 0),
-            "ccpi_month": self.meta["ccpi_latest_month"],
-            "model_version": self.version,
-        } for r in rent_base]
+    def _with_text(self, row: dict) -> tuple[dict, list]:
+        """Full mode: add flags and furnishing found in the description (same rules as
+        training). Returns the updated row and the labels of what was detected."""
+        row = dict(row)
+        text = ad_text("", row["description"])
+        detected = []
+        for col, val in text_flags(text).items():
+            if val and not row[col]:
+                row[col] = 1
+                detected.append(LABELS[col])
+        if row["furnishing"] == "Not stated" and furnishing(text) != "Not stated":
+            row["furnishing"] = furnishing(text)
+            detected.append(f"Furnishing: {row['furnishing']}")
+        return row, detected
 
-        if explain:
-            shap = self.model.get_feature_importance(
-                Pool(X, cat_features=self.cat_features), type="ShapValues")[:, :-1]
-            for res, s in zip(out, shap, strict=True):
-                pct = (np.exp(s) - 1) * 100
-                eff = sorted(zip(self.features, pct, strict=True), key=lambda t: -abs(t[1]))[:6]
-                res["top_factors"] = [{"feature": LABELS.get(f, f), "effect_pct": round(float(e), 1)}
-                                      for f, e in eff]
+    def predict(self, rows: list[dict], explain: bool = False) -> list[dict]:
+        """rows must already be validated. Returns one result dict per row, in order."""
+        out = [None] * len(rows)
+        for mode in ["structured", "full"]:
+            idx = [i for i, r in enumerate(rows) if (r.get("description") is not None) == (mode == "full")]
+            if not idx:
+                continue
+            prepared = [self._with_text(rows[i]) if mode == "full" else (rows[i], []) for i in idx]
+            X = pd.DataFrame([r for r, _ in prepared])
+            if mode == "full":
+                X[TEXT_SCORE] = self.text_model.score([ad_text("", rows[i]["description"]) for i in idx])
+            model, info = self.models[mode], self.meta["modes"][mode]
+            log_rent = model.predict_log(X)
+            shap = model.shap_log(X) if explain else None
+            for j, i in enumerate(idx):
+                out[i] = self._result(mode, info, log_rent[j], prepared[j][1],
+                                      None if shap is None else shap[j], model.features)
         return out
+
+    def _result(self, mode, info, log_rent, detected, shap, features) -> dict:
+        def band(q):            # calibrated range: log prediction +/- the error quantile
+            return [round(float(np.expm1(log_rent - q)), 0), round(float(np.expm1(log_rent + q)), 0)]
+
+        rent = float(np.expm1(log_rent))
+        res = {
+            "rent_feb2023": round(rent, 0),
+            "range_50_feb2023": band(info["range_log_q50"]),
+            "range_80_feb2023": band(info["range_log_q80"]),
+            "rent_ccpi_adjusted_estimate": round(rent * self.meta["ccpi_factor_to_latest"], 0),
+            "ccpi_month": self.meta["ccpi_latest_month"],
+            "mode": MODE_NAMES[mode],
+            "model": info["model"],
+            "model_version": self.version,
+        }
+        if mode == "full":
+            res["detected_in_description"] = detected
+        if shap is not None:
+            # The model predicts log(rent), so a SHAP value s multiplies the rent by exp(s):
+            # effect in % = (exp(s) - 1) x 100, relative to the average training ad.
+            pct = (np.exp(shap) - 1) * 100
+            top = sorted(zip(features, pct, strict=True), key=lambda t: -abs(t[1]))[:6]
+            res["top_factors"] = [{"feature": LABELS.get(f, f), "effect_pct": round(float(e), 1)}
+                                  for f, e in top]
+        return res
 
     def predict_one(self, raw: dict, explain: bool = True) -> dict:
         return self.predict([self.validate(raw)], explain=explain)[0]

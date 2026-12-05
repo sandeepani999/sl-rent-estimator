@@ -1,8 +1,9 @@
 """
 QUALITY GATE: champion vs challenger (as in the MLOps workshop).
 
-  champion   = the model in production          models/catboost_model.cbm + metadata.json
+  champion   = the model in production          models/model.joblib + metadata.json
   challenger = a newly trained model             models/challenger/...
+  (v1 champions were a single models/catboost_model.cbm: still recognised)
 
 The challenger replaces the champion ONLY if it is better on the same held-out test set
 (lower MAE in rupees, without making R² worse by more than a small tolerance).
@@ -28,15 +29,22 @@ GATE_LOG = Path("reports/gate_log.csv")
 R2_TOLERANCE = 0.005          # challenger may not lose more than this much R²
 
 
+MODEL_FILES = ["model.joblib", "catboost_model.cbm"]     # v2 format first, then v1
+
+
+def _model_file(model_dir: Path):
+    return next((model_dir / f for f in MODEL_FILES if (model_dir / f).exists()), None)
+
+
 def _version(model_dir: Path) -> str:
-    return hashlib.sha256((model_dir / "catboost_model.cbm").read_bytes()).hexdigest()[:12]
+    return hashlib.sha256(_model_file(model_dir).read_bytes()).hexdigest()[:12]
 
 
 def _metrics(model_dir: Path):
     meta_path = model_dir / "metadata.json"
-    if not (model_dir / "catboost_model.cbm").exists() or not meta_path.exists():
+    if _model_file(model_dir) is None or not meta_path.exists():
         return None
-    return json.loads(meta_path.read_text()).get("test_metrics")
+    return json.loads(meta_path.read_text(encoding="utf-8")).get("test_metrics")
 
 
 def decide(champion: dict | None, challenger: dict) -> tuple[bool, str]:
@@ -102,8 +110,12 @@ def main():
     if args.dry_run:
         return
     if promote:
-        for name in ["catboost_model.cbm", "metadata.json"]:
-            shutil.copy2(CHALLENGER / name, MODELS / name)
+        new_file = _model_file(CHALLENGER)
+        for f in MODEL_FILES:                     # remove the old champion's model file
+            if f != new_file.name and (MODELS / f).exists():
+                (MODELS / f).unlink()
+        for path in [new_file, CHALLENGER / "metadata.json"]:
+            shutil.copy2(path, MODELS / path.name)
         print(f"Champion is now {chall_v}. Commit models/ to deploy it.")
     _log("PROMOTE" if promote else "REJECT", reason, champ_v, chall_v)
 

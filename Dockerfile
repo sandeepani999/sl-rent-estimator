@@ -1,4 +1,4 @@
-# REST API image: FastAPI + the champion CatBoost model.
+# REST API image: FastAPI + the champion model (LightGBM + CatBoost + text model).
 # Build:  docker build -t sl-rent-api .
 # Run:    docker run -p 8000:8000 sl-rent-api      ->  http://localhost:8000/docs
 FROM python:3.13-slim
@@ -9,14 +9,17 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
+# LightGBM needs the OpenMP runtime, which the slim image does not include
+RUN apt-get update && apt-get install -y --no-install-recommends libgomp1 && rm -rf /var/lib/apt/lists/*
+
 # Install dependencies first, so this layer is cached when only the code changes
 COPY requirements-api.txt .
 RUN pip install -r requirements-api.txt
 
 # Only what the API needs: code + the champion model (no data, notebooks or reports)
-COPY src/__init__.py src/predictor.py src/
+COPY src/__init__.py src/features.py src/models.py src/predictor.py src/
 COPY api/ api/
-COPY models/catboost_model.cbm models/metadata.json models/
+COPY models/model.joblib models/metadata.json models/
 
 # Run as a non-root user (security best practice)
 RUN useradd --create-home appuser

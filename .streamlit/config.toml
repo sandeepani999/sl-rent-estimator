@@ -1,0 +1,8 @@
+# Light theme for the dashboard: one accent colour (blue) + greys. Streamlit Cloud reads this file.
+[theme]
+base = "light"
+primaryColor = "#2563eb"
+backgroundColor = "#ffffff"
+secondaryBackgroundColor = "#f1f5f9"
+textColor = "#0f172a"
+font = "sans-serif"

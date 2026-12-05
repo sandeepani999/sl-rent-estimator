@@ -10,7 +10,7 @@ a containerised REST API, CI/CD and drift monitoring.
 
 | | Link |
 |---|---|
-| 🌐 Web app (Streamlit) | <https://YOUR-APP.streamlit.app> |
+| 🌐 Web app (Streamlit) | <https://sl-rent-estimator-cqcs8p9zc2uyshz3rqww9j.streamlit.app/> |
 | 🔌 REST API (FastAPI on Render) | <https://YOUR-API.onrender.com/docs> |
 | 📊 Published dataset (Kaggle) | <https://www.kaggle.com/datasets/YOUR-USER/YOUR-DATASET> |
 

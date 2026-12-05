@@ -20,13 +20,20 @@ def test_health(client):
 
 def test_version(client):
     body = client.get("/version").json()
-    assert body["model"] == "CatBoostRegressor" and body["training_rows"] > 10_000
+    assert body["training_rows"] > 10_000 and set(body["modes"]) == {"structured", "full"}
 
 
 def test_predict_ok(client):
     r = client.post("/predict", json=HOUSE)
     assert r.status_code == 200
     assert r.json()["rent_feb2023"] > 0
+
+
+def test_predict_with_description(client):
+    r = client.post("/predict", json={**HOUSE, "description": "Luxury house with a swimming pool"})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["mode"] == "with ad description" and "Swimming pool" in body["detected_in_description"]
 
 
 @pytest.mark.parametrize("bad", [

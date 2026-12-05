@@ -2,6 +2,7 @@
 import pandas as pd
 import pytest
 
+from src.features import FLAGS, FURNISHING
 from src.predictor import LIMITS
 
 DATA = "data/processed/rentals_clean.csv"
@@ -49,4 +50,18 @@ def test_no_reposted_units(df):
 
 def test_categories(df):
     assert set(df["property_type"]) == {"House", "Apartment"}
-    assert set(df["furnishing"]) <= {"Furnished", "Semi-furnished", "Unfurnished", "Not stated"}
+    assert set(df["furnishing"]) <= set(FURNISHING)
+
+
+def test_flags_are_zero_or_one(df):
+    assert df[list(FLAGS)].isin([0, 1]).all().all()
+
+
+def test_published_data_has_no_ad_text(df):
+    """Licence: ad text belongs to the original posters, so the published CSV must not hold it."""
+    text_like = [c for c in df.columns if df[c].dtype == object and df[c].astype(str).str.len().max() > 60]
+    assert not text_like and not {"text", "title", "ad_description"} & set(df.columns)
+
+
+def test_row_ids_unique(df):
+    assert df["row_id"].is_unique

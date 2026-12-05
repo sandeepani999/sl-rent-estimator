@@ -16,3 +16,6 @@ models/challenger/
 logs/
 reports/drift_report_replay_*.html
 reports/drift_*pytest*
+
+# Ad text: belongs to the original posters (licence) - local only, used for training
+data/processed/ad_text.csv

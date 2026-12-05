@@ -1,9 +1,12 @@
 """
 STEP 1 - DATA PREPARATION (Sri Lanka monthly rent)
-Run:  python src/prepare_data.py
+Run:  python -m src.prepare_data
 In:   data/raw/properties.csv          (Sri Lanka Property Ads dataset, Kaggle - ikman.lk ads)
       data/external/ccpi_monthly.csv   (official CCPI, DCS via CBSL)
-Out:  data/processed/rentals_clean.csv
+Out:  data/processed/rentals_clean.csv   the published dataset (NO ad text: licence)
+      data/processed/test_outliers.csv   test ads removed by the rent/sqft filter (sensitivity check)
+      data/processed/ad_text.csv         title + description per row_id, for the text model.
+                                         Local only (git-ignored): ad text belongs to the posters.
       reports/cleaning_log.csv         (rows removed at each step - used in the EDA notebook)
 
 NO LEAKAGE: the data is split by time (train = ads before CUTOFF, test = ads from CUTOFF).
@@ -19,23 +22,18 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from src.features import FLAGS, furnishing
+
 RAW = Path("data/raw/properties.csv")
 CCPI = Path("data/external/ccpi_monthly.csv")   # official Colombo Consumer Price Index (DCS, via CBSL)
 OUT = Path("data/processed/rentals_clean.csv")
+OUTLIERS_OUT = Path("data/processed/test_outliers.csv")
+TEXT_OUT = Path("data/processed/ad_text.csv")
 LOG_OUT = Path("reports/cleaning_log.csv")
 CUTOFF = "2023-02-01"      # train = ads before this date, test = ads on/after it
 BASE_MONTH = "2023-02"     # all rents are converted to February 2023 prices
 LATEST_MONTH = "2026-11"   # latest published CCPI, used to estimate today's rent
-
-# Amenity keywords pulled from the free-text description (your own feature engineering).
-AMENITIES = {
-    "has_ac":      r"\ba/?c\b|air[\s-]?condition",
-    "has_parking": r"parking|car\s*park|garage",
-    "has_pool":    r"swimming|\bpool\b",
-    "has_gym":     r"\bgym\b|fitness",
-    "has_hot_water": r"hot\s*water|geyser",
-    "has_garden":  r"garden",
-}
+# Amenity and keyword patterns (FLAGS) live in src/features.py: the app uses the same ones.
 
 
 def parse_dict(text):
@@ -52,17 +50,6 @@ def first_number(value):
         return np.nan
     m = re.search(r"[\d,]+(?:\.\d+)?", str(value))
     return float(m.group().replace(",", "")) if m else np.nan
-
-
-def furnishing(text):
-    t = str(text).lower()
-    if re.search(r"un-?furnish|non[\s-]?furnish|without furniture", t):
-        return "Unfurnished"
-    if re.search(r"semi[\s-]?furnish|partly furnish|partially furnish", t):
-        return "Semi-furnished"
-    if re.search(r"fully[\s-]?furnish|furnished", t):
-        return "Furnished"
-    return "Not stated"
 
 
 LOG = []
@@ -129,16 +116,24 @@ def build(df):
 
     # 6. Rent per sqft: cut-offs learned from training ads, applied to all.
     #    Catches rents typed per year, with extra zeros, or sizes typed wrongly.
+    #    Training outliers are dropped now. Test outliers are only MARKED: they go through the
+    #    same steps and are saved to a separate file, so train.py can check how much this
+    #    filter flatters the test score (sensitivity check). They never enter the main dataset.
     rps = df["rent_lkr"] / df["size_sqft"]
     lo, hi = rps[tr].quantile(0.005), rps[tr].quantile(0.995)
-    df = df[rps.isna() | rps.between(lo, hi)]
-    n = log(f"Remove extreme rent/sqft (train cut-offs Rs {lo:.0f}-{hi:.0f})", n, len(df))
-    tr = df["split"] == "train"
+    df["rps_outlier"] = ~(rps.isna() | rps.between(lo, hi))
+    n_out = int(df["rps_outlier"].sum())
+    df = df[~(df["rps_outlier"] & tr)]
+    n = log(f"Remove extreme rent/sqft (train cut-offs Rs {lo:.0f}-{hi:.0f})", n, n - n_out)
+    tr = (df["split"] == "train") & ~df["rps_outlier"]      # statistics: clean training rows only
 
-    # 7. Features from the description text (your own feature engineering)
-    desc = (df["ad_title"].fillna("") + " " + df["ad_description"].fillna("")).str.lower()
+    # 7. Features from the ad text (own feature engineering, rules in src/features.py)
+    #    text = lower-cased title + description. Also kept (locally) for the text model.
+    df["row_id"] = np.arange(len(df))
+    desc = (df["title"].fillna("") + " " + df["ad_description"].fillna("")).str.lower()
+    df["text"] = desc
     df["furnishing"] = desc.apply(furnishing)
-    for col, pattern in AMENITIES.items():
+    for col, pattern in FLAGS.items():
         df[col] = desc.str.contains(pattern, regex=True).astype(int)
 
     # 8. Missing values - medians learned from training rows only
@@ -168,28 +163,33 @@ def build(df):
     #     constant-price rent = rent x CCPI(base month) / CCPI(month the ad was posted)
     ccpi = pd.read_csv(CCPI).set_index("month")["ccpi_2021_base"]
     df["ccpi_at_post"] = df["posted_month"].map(ccpi)
-    before = len(df)
+    before = int((~df["rps_outlier"]).sum())
     df = df.dropna(subset=["ccpi_at_post"])
-    log("Drop ads from months without a CCPI value", before, len(df))
+    log("Drop ads from months without a CCPI value", before, int((~df["rps_outlier"]).sum()))
     df["rent_const_feb2023"] = (df["rent_lkr"] * ccpi[BASE_MONTH] / df["ccpi_at_post"]).round(0)
     df["rent_est_nov2026"] = (df["rent_const_feb2023"] * ccpi[LATEST_MONTH] / ccpi[BASE_MONTH]).round(0)
     print(f"CCPI factor {BASE_MONTH} -> {LATEST_MONTH}: x{ccpi[LATEST_MONTH] / ccpi[BASE_MONTH]:.4f}")
 
-    keep = ["posted", "posted_month", "split", "property_type", "district", "location", "bedrooms",
-            "bathrooms", "size_sqft", "land_perches", "furnishing",
-            *AMENITIES.keys(), "rent_lkr", "ccpi_at_post",
+    keep = ["row_id", "posted", "posted_month", "split", "property_type", "district", "location",
+            "bedrooms", "bathrooms", "size_sqft", "land_perches", "furnishing",
+            *FLAGS.keys(), "rent_lkr", "ccpi_at_post",
             "rent_const_feb2023", "rent_est_nov2026"]
-    df = df[keep].reset_index(drop=True)
+    text = df[["row_id", "text"]].reset_index(drop=True)
+    outliers = df.loc[df["rps_outlier"], keep].reset_index(drop=True)    # test months only
+    df = df.loc[~df["rps_outlier"], keep].reset_index(drop=True)
     print(f"\nFinal dataset: {len(df):,} rows x {len(df.columns)} columns "
-          f"(train {int((df['split'] == 'train').sum()):,} | test {int((df['split'] == 'test').sum()):,})")
-    return df
+          f"(train {int((df['split'] == 'train').sum()):,} | test {int((df['split'] == 'test').sum()):,})"
+          f"\nTest ads set aside by the rent/sqft filter: {len(outliers):,}")
+    return df, outliers, text
 
 
 if __name__ == "__main__":
     raw = pd.read_csv(RAW, low_memory=False)
-    clean = build(raw)
+    clean, outliers, text = build(raw)
     OUT.parent.mkdir(parents=True, exist_ok=True)
     clean.to_csv(OUT, index=False)
+    outliers.to_csv(OUTLIERS_OUT, index=False)
+    text.to_csv(TEXT_OUT, index=False)
     LOG_OUT.parent.mkdir(parents=True, exist_ok=True)
     pd.DataFrame(LOG).to_csv(LOG_OUT, index=False)
-    print(f"Saved -> {OUT} and {LOG_OUT}")
+    print(f"Saved -> {OUT}, {OUTLIERS_OUT}, {TEXT_OUT} (local only) and {LOG_OUT}")

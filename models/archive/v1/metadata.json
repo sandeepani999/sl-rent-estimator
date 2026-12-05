@@ -1,0 +1,369 @@
+{
+  "features": [
+    "property_type",
+    "district",
+    "location",
+    "furnishing",
+    "bedrooms",
+    "bathrooms",
+    "size_sqft",
+    "land_perches",
+    "has_ac",
+    "has_parking",
+    "has_pool",
+    "has_gym",
+    "has_hot_water",
+    "has_garden"
+  ],
+  "cat_features": [
+    "property_type",
+    "district",
+    "location",
+    "furnishing"
+  ],
+  "num_features": [
+    "bedrooms",
+    "bathrooms",
+    "size_sqft",
+    "land_perches",
+    "has_ac",
+    "has_parking",
+    "has_pool",
+    "has_gym",
+    "has_hot_water",
+    "has_garden"
+  ],
+  "options": {
+    "property_type": [
+      "Apartment",
+      "House"
+    ],
+    "district": [
+      "Ampara",
+      "Anuradhapura",
+      "Badulla",
+      "Batticaloa",
+      "Colombo",
+      "Galle",
+      "Gampaha",
+      "Hambantota",
+      "Jaffna",
+      "Kalutara",
+      "Kandy",
+      "Kegalle",
+      "Kurunegala",
+      "Matale",
+      "Matara",
+      "Monaragala",
+      "Nuwara Eliya",
+      "Polonnaruwa",
+      "Puttalam",
+      "Ratnapura",
+      "Trincomalee",
+      "Vavuniya"
+    ],
+    "location": [
+      "Ampara - other",
+      "Angoda",
+      "Anuradhapura - other",
+      "Anuradhapura City",
+      "Athurugiriya",
+      "Badulla - other",
+      "Badulla City",
+      "Bandarawela",
+      "Battaramulla",
+      "Batticaloa City",
+      "Boralesgamuwa",
+      "Colombo - other",
+      "Colombo 10",
+      "Colombo 15",
+      "Colombo 2",
+      "Colombo 3",
+      "Colombo 4",
+      "Colombo 5",
+      "Colombo 6",
+      "Colombo 7",
+      "Colombo 8",
+      "Colombo 9",
+      "Dehiwala",
+      "Delgoda",
+      "Galle - other",
+      "Galle City",
+      "Gampaha - other",
+      "Gampaha City",
+      "Ganemulla",
+      "Hambantota - other",
+      "Homagama",
+      "Horana",
+      "Ja-Ela",
+      "Jaffna - other",
+      "Jaffna City",
+      "Kadawatha",
+      "Kaduwela",
+      "Kalutara - other",
+      "Kalutara City",
+      "Kandana",
+      "Kandy - other",
+      "Kandy City",
+      "Karapitiya",
+      "Katugastota",
+      "Katunayake",
+      "Kegalle - other",
+      "Kegalle City",
+      "Kelaniya",
+      "Kesbewa",
+      "Kiribathgoda",
+      "Kohuwala",
+      "Kolonnawa",
+      "Kottawa",
+      "Kotte",
+      "Kundasale",
+      "Kurunegala - other",
+      "Kurunegala City",
+      "Maharagama",
+      "Malabe",
+      "Matale - other",
+      "Matara - other",
+      "Matara City",
+      "Minuwangoda",
+      "Monaragala - other",
+      "Moratuwa",
+      "Mount Lavinia",
+      "Nawala",
+      "Negombo",
+      "Nittambuwa",
+      "Nugegoda",
+      "Nuwara Eliya - other",
+      "Panadura",
+      "Pannipitiya",
+      "Peradeniya",
+      "Piliyandala",
+      "Polonnaruwa - other",
+      "Puttalam - other",
+      "Ragama",
+      "Rajagiriya",
+      "Ratmalana",
+      "Ratnapura - other",
+      "Ratnapura City",
+      "Seeduwa",
+      "Talawatugoda",
+      "Trincomalee - other",
+      "Vavuniya - other",
+      "Wadduwa",
+      "Wattala",
+      "Wellampitiya"
+    ],
+    "furnishing": [
+      "Furnished",
+      "Not stated",
+      "Semi-furnished",
+      "Unfurnished"
+    ]
+  },
+  "locations_by_district": {
+    "Ampara": [
+      "Ampara - other"
+    ],
+    "Anuradhapura": [
+      "Anuradhapura - other",
+      "Anuradhapura City"
+    ],
+    "Badulla": [
+      "Badulla - other",
+      "Badulla City",
+      "Bandarawela"
+    ],
+    "Batticaloa": [
+      "Batticaloa City"
+    ],
+    "Colombo": [
+      "Angoda",
+      "Athurugiriya",
+      "Battaramulla",
+      "Boralesgamuwa",
+      "Colombo - other",
+      "Colombo 10",
+      "Colombo 15",
+      "Colombo 2",
+      "Colombo 3",
+      "Colombo 4",
+      "Colombo 5",
+      "Colombo 6",
+      "Colombo 7",
+      "Colombo 8",
+      "Colombo 9",
+      "Dehiwala",
+      "Homagama",
+      "Kaduwela",
+      "Kesbewa",
+      "Kohuwala",
+      "Kolonnawa",
+      "Kottawa",
+      "Kotte",
+      "Maharagama",
+      "Malabe",
+      "Moratuwa",
+      "Mount Lavinia",
+      "Nawala",
+      "Nugegoda",
+      "Pannipitiya",
+      "Piliyandala",
+      "Rajagiriya",
+      "Ratmalana",
+      "Talawatugoda",
+      "Wellampitiya"
+    ],
+    "Galle": [
+      "Galle - other",
+      "Galle City",
+      "Karapitiya"
+    ],
+    "Gampaha": [
+      "Delgoda",
+      "Gampaha - other",
+      "Gampaha City",
+      "Ganemulla",
+      "Ja-Ela",
+      "Kadawatha",
+      "Kandana",
+      "Katunayake",
+      "Kelaniya",
+      "Kiribathgoda",
+      "Minuwangoda",
+      "Negombo",
+      "Nittambuwa",
+      "Ragama",
+      "Seeduwa",
+      "Wattala"
+    ],
+    "Hambantota": [
+      "Hambantota - other"
+    ],
+    "Jaffna": [
+      "Jaffna - other",
+      "Jaffna City"
+    ],
+    "Kalutara": [
+      "Horana",
+      "Kalutara - other",
+      "Kalutara City",
+      "Panadura",
+      "Wadduwa"
+    ],
+    "Kandy": [
+      "Kandy - other",
+      "Kandy City",
+      "Katugastota",
+      "Kundasale",
+      "Peradeniya"
+    ],
+    "Kegalle": [
+      "Kegalle - other",
+      "Kegalle City"
+    ],
+    "Kurunegala": [
+      "Kurunegala - other",
+      "Kurunegala City"
+    ],
+    "Matale": [
+      "Matale - other"
+    ],
+    "Matara": [
+      "Matara - other",
+      "Matara City"
+    ],
+    "Monaragala": [
+      "Monaragala - other"
+    ],
+    "Nuwara Eliya": [
+      "Nuwara Eliya - other"
+    ],
+    "Polonnaruwa": [
+      "Polonnaruwa - other"
+    ],
+    "Puttalam": [
+      "Puttalam - other"
+    ],
+    "Ratnapura": [
+      "Ratnapura - other",
+      "Ratnapura City"
+    ],
+    "Trincomalee": [
+      "Trincomalee - other"
+    ],
+    "Vavuniya": [
+      "Vavuniya - other"
+    ]
+  },
+  "num_ranges": {
+    "bedrooms": [
+      1.0,
+      3.0,
+      10.0
+    ],
+    "bathrooms": [
+      1.0,
+      2.0,
+      10.0
+    ],
+    "size_sqft": [
+      150.0,
+      1500.0,
+      20000.0
+    ],
+    "land_perches": [
+      0.0,
+      8.0,
+      400.0
+    ],
+    "has_ac": [
+      0.0,
+      0.0,
+      1.0
+    ],
+    "has_parking": [
+      0.0,
+      0.0,
+      1.0
+    ],
+    "has_pool": [
+      0.0,
+      0.0,
+      1.0
+    ],
+    "has_gym": [
+      0.0,
+      0.0,
+      1.0
+    ],
+    "has_hot_water": [
+      0.0,
+      0.0,
+      1.0
+    ],
+    "has_garden": [
+      0.0,
+      0.0,
+      1.0
+    ]
+  },
+  "data_period": "Sep 2022 \u2013 Apr 2023",
+  "ccpi_factor_to_latest": 1.1166228037303363,
+  "ccpi_latest_month": "November 2026",
+  "test_mape_pct": 30.82021811600652,
+  "test_median_ape_pct": 20.369220643269472,
+  "best_params": {
+    "depth": 6,
+    "learning_rate": 0.1,
+    "iterations": 1000,
+    "l2_leaf_reg": 3,
+    "bagging_temperature": 0
+  },
+  "n_rows": 16366,
+  "test_metrics": {
+    "MAE_LKR": 41317.818,
+    "RMSE_LKR": 102672.388,
+    "MAPE_%": 30.82,
+    "R2": 0.729
+  }
+}

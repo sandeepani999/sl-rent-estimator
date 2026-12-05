@@ -58,13 +58,41 @@ def rs(x) -> str:
     return f"Rs {x:,.0f}"
 
 
+AMENITY_BOXES = [("has_ac", "Air conditioning"), ("has_parking", "Parking"), ("has_pool", "Swimming pool"),
+                 ("has_gym", "Gym"), ("has_hot_water", "Hot water"), ("has_garden", "Garden")]
+DEFAULTS = {"ptype": "House", "district": "Colombo", "location": None, "furnishing": "Not stated",
+            "beds": 3, "baths": 2, "size": 1500, "land": 8.0, "description": ""}
+
+
+def current_inputs() -> dict:
+    """The form's values right now, read from session_state (the widgets' keys). Used both to
+    make an estimate and to notice when the form has changed since the last estimate."""
+    v = {k: st.session_state.get(k, d) for k, d in DEFAULTS.items()}
+    return {"property_type": v["ptype"], "district": v["district"], "location": v["location"],
+            "furnishing": v["furnishing"], "bedrooms": v["beds"], "bathrooms": v["baths"],
+            "size_sqft": v["size"],
+            "land_perches": 0.0 if v["ptype"] == "Apartment" else v["land"],   # land: houses only
+            **{col: bool(st.session_state.get(col, False)) for col, _ in AMENITY_BOXES},
+            **{kw: bool(st.session_state.get(kw, False)) for kw in KEYWORDS},
+            "description": v["description"] or ""}
+
+
+def is_outdated() -> bool:
+    """True if any input changed after the last estimate (never show an old result for new inputs)."""
+    return "raw" in st.session_state and current_inputs() != st.session_state["raw"]
+
+
 def need_estimate():
-    """Pages 2 and 3 need an estimate. Returns it, or shows a way back to page 1."""
+    """Pages 2 and 3 need an up-to-date estimate. Returns it, or shows a way back to page 1."""
     bd = st.session_state.get("bd")
     if bd is None:
         st.info("No estimate yet. Describe a property first.")
-        if st.button("Go to property details", icon=":material/arrow_back:"):
-            st.switch_page(PAGES["details"])
+    elif is_outdated():
+        st.warning("**Outdated – press Estimate again.** The inputs changed after this estimate, "
+                   "so the old result is hidden.", icon=":material/update:")
+        bd = None
+    if bd is None and st.button("Go to property details", icon=":material/arrow_back:"):
+        st.switch_page(PAGES["details"])
     return bd
 
 
@@ -93,41 +121,45 @@ def page_details():
             areas = predictor.locations_by_district.get(district, opt["location"])
             if st.session_state.get("location") not in areas:    # district changed: reset the area
                 st.session_state.pop("location", None)
-            location = st.selectbox("Area", areas, key="location", **keep,
+            st.selectbox("Area", areas, key="location", **keep,
                                     help="Areas with fewer than 15 ads count as '<district> - other'.")
         with c2:
-            beds = st.number_input("Bedrooms", 0, 30, 3, key="beds", **keep,
+            st.number_input("Bedrooms", 0, 30, 3, key="beds", **keep,
                                    help="Accepted: %d–%d" % LIMITS["bedrooms"])
-            baths = st.number_input("Bathrooms", 0, 30, 2, key="baths", **keep,
+            st.number_input("Bathrooms", 0, 30, 2, key="baths", **keep,
                                     help="Accepted: %d–%d" % LIMITS["bathrooms"])
-            furnishing = st.selectbox("Furnishing", opt["furnishing"], key="furnishing", **keep,
+            st.selectbox("Furnishing", opt["furnishing"], key="furnishing", **keep,
                                       index=opt["furnishing"].index("Not stated"))
         with c3:
-            size = st.number_input("Floor area (sqft)", 0, 100_000, 1500, step=50, key="size", **keep,
+            st.number_input("Floor area (sqft)", 0, 100_000, 1500, step=50, key="size", **keep,
                                    help="Accepted: %d–%d sqft" % LIMITS["size_sqft"])
-            land = st.number_input("Land size (perches)", 0.0, 2000.0, 8.0, step=0.5, key="land", **keep,
-                                   help="Houses only. Accepted: %d–%d perches." % LIMITS["land_perches"])
+            # Land applies to houses only. The radio is not inside an st.form, so this updates at once.
+            if ptype == "House":
+                st.number_input("Land size (perches)", 0.0, 2000.0, 8.0, step=0.5, key="land", **keep,
+                                help="Accepted: %d–%d perches." % LIMITS["land_perches"])
+            else:
+                st.caption("Land size does not apply to apartments (sent as 0).")
 
         st.markdown("**Amenities**")
         a = st.columns(6)
-        flags = {col: a[i].checkbox(label, key=col, **keep) for i, (col, label) in enumerate([
-            ("has_ac", "Air conditioning"), ("has_parking", "Parking"), ("has_pool", "Swimming pool"),
-            ("has_gym", "Gym"), ("has_hot_water", "Hot water"), ("has_garden", "Garden")])}
+        for i, (col, label) in enumerate(AMENITY_BOXES):
+            a[i].checkbox(label, key=col, **keep)
 
         with st.expander("More details (optional)"):
             k = st.columns(4)
             for i, kw in enumerate(KEYWORDS):
-                flags[kw] = k[i % 4].checkbox(LABELS[kw].strip("'"), key=kw, **keep)
-            description = st.text_area(
+                k[i % 4].checkbox(LABELS[kw].strip("'"), key=kw, **keep)
+            st.text_area(
                 "Ad description", key="description", **keep, max_chars=10_000,
                 placeholder="Paste the ad text for a sharper estimate, e.g. Brand new luxury "
                             "two-storey house with servant room, A/C, hot water ...",
-                help="Used only for this estimate; it is not stored.")
+                help="Used only for this estimate; it is not stored. A keyword ticked above and also "
+                     "found here counts once.")
 
+        if is_outdated():
+            st.caption(":material/update: Inputs changed since the last estimate.")
         if st.button("Estimate rent", type="primary", width="stretch", icon=":material/calculate:"):
-            raw = {"property_type": ptype, "district": district, "location": location,
-                   "furnishing": furnishing, "bedrooms": beds, "bathrooms": baths, "size_sqft": size,
-                   "land_perches": land, **flags, "description": description}
+            raw = current_inputs()
             st.session_state["raw"] = raw
             st.session_state["bd"] = predictor.breakdown(raw)   # every step, for pages 2 and 3
             st.session_state["run"] += 1
@@ -149,6 +181,9 @@ def flow_cards(bd, raw) -> list:
     checks = ["All values accepted"]
     if row["location"] != raw["location"]:
         checks.append(f"Area counted as {e(row['location'])}")
+    n_warn = len(res["warnings"])
+    if n_warn:
+        checks.append(f"⚠ {n_warn} thing{'s' if n_warn > 1 else ''} to check (see your estimate)")
     if bd["mode"] == "full":
         n = len(bd["detected"])
         text = ("📝", "Ad text", [f"Found {n} detail{'s' if n != 1 else ''} (e.g. amenities)",
@@ -254,6 +289,8 @@ def page_estimate():
             st.switch_page(PAGES["details"])
         return
     res, mode = bd["result"], bd["mode"]
+    for w in res["warnings"]:             # odd but possible inputs: estimate made, but say so
+        st.warning(w, icon=":material/warning:")
 
     c1, c2 = st.columns(2)
     c1.metric("Feb 2023 prices", f"{rs(res['rent_feb2023'])} / month", border=True)
@@ -448,8 +485,13 @@ def page_performance():
                            & significance["compared_with"].str.startswith("v2 deployed, form")]
         if len(txt):
             r = txt.iloc[0]
-            st.markdown(f"**Does the ad description help?** It saves {rs(r['ci95_low'])} – "
-                        f"{rs(r['ci95_high'])} per ad (95% interval).")
+            if r["ci95_low"] > 0:
+                st.markdown(f"**Does the ad description help?** Yes: it saves {rs(r['mae_gain_lkr'])} "
+                            f"per ad on average ({rs(r['ci95_low'])} – {rs(r['ci95_high'])}, 95% interval).")
+            else:
+                st.markdown(f"**Does the ad description help?** Not clearly: difference "
+                            f"{rs(r['mae_gain_lkr'])} per ad, 95% interval {rs(r['ci95_low'])} to "
+                            f"{rs(r['ci95_high'])}, which includes zero.")
         cat = significance[significance["model"].str.startswith("v2 deployed, with")
                            & (significance["compared_with"] == "CatBoost (tuned)")]
         if len(cat) and cat.iloc[0]["ci95_low"] <= 0 <= cat.iloc[0]["ci95_high"]:

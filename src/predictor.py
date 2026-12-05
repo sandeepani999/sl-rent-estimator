@@ -13,6 +13,7 @@ src/prepare_data.py: the model only ever receives inputs that look like its trai
 """
 import hashlib
 import json
+import re
 from pathlib import Path
 
 import joblib
@@ -32,6 +33,9 @@ LIMITS = {
 MAX_DESCRIPTION = 10_000               # characters
 MODE_NAMES = {"structured": "form only", "full": "with ad description"}
 DESCRIPTION_FACTOR = "Ad description text"   # one explanation factor for everything the text added
+MIN_SQFT_PER_BEDROOM = 150             # below this, a warning (not a rejection)
+# Words that name the property type in a description (used only for a note, never to override)
+TYPE_WORDS = {"House": r"\b(?:house|bungalow|villa)\b", "Apartment": r"\b(?:apartments?|flats?|condo\w*)\b"}
 
 
 class InvalidInput(ValueError):
@@ -94,7 +98,8 @@ class RentPredictor:
             except (TypeError, ValueError):
                 raise InvalidInput("land_perches must be a number for houses") from None
             if not lo <= land <= hi:
-                raise InvalidInput(f"land_perches: {land:g} is outside the allowed range {lo}-{hi}")
+                raise InvalidInput(f"land_perches: a house needs a land size of {lo}-{hi} perches "
+                                   f"(got {land:g}). Choose Apartment if there is no land.")
             row["land_perches"] = land
 
         for col in FLAGS:                           # amenities + keywords: missing means "no"
@@ -109,6 +114,27 @@ class RentPredictor:
         clean = {f: row[f] for f in self.features}
         clean["description"] = desc or None
         return clean
+
+    # ------------------------------------------------------------------ warnings
+    @staticmethod
+    def warnings(row: dict) -> list[str]:
+        """Odd but possible inputs: the estimate is still made, with a short note.
+        (Impossible inputs are rejected by validate instead.)"""
+        out = []
+        if row["size_sqft"] / row["bedrooms"] < MIN_SQFT_PER_BEDROOM:
+            out.append(f"Small for {row['bedrooms']:g} bedrooms: {row['size_sqft'] / row['bedrooms']:,.0f} "
+                       f"sqft per bedroom (under {MIN_SQFT_PER_BEDROOM}). Check the floor area.")
+        if row["bathrooms"] > row["bedrooms"] + 2:
+            out.append(f"{row['bathrooms']:g} bathrooms for {row['bedrooms']:g} bedrooms is unusual. "
+                       "Check both numbers.")
+        if row.get("description"):
+            text = row["description"].lower()
+            other = "Apartment" if row["property_type"] == "House" else "House"
+            if re.search(TYPE_WORDS[other], text) and not re.search(TYPE_WORDS[row["property_type"]], text):
+                sounds = "an apartment" if other == "Apartment" else "a house"
+                out.append(f"The description sounds like {sounds}, but the form says "
+                           f"{row['property_type']}. The form value was used.")
+        return out
 
     # ------------------------------------------------------------------ prediction
     def _with_text(self, row: dict) -> tuple[dict, list, list]:
@@ -151,10 +177,13 @@ class RentPredictor:
             for j, i in enumerate(idx):
                 _, detected, changed = prepared[j]
                 out[i] = self._result(mode, info, log_rent[j], detected,
-                                      None if shap is None else shap[j], model.features, changed)
+                                      None if shap is None else shap[j], model.features, changed,
+                                      rows[i]["property_type"])
+                out[i]["warnings"] = self.warnings(rows[i])
         return out
 
-    def _result(self, mode, info, log_rent, detected, shap, features, changed=()) -> dict:
+    def _result(self, mode, info, log_rent, detected, shap, features, changed=(),
+                property_type="House") -> dict:
         def band(q):            # calibrated range: log prediction +/- the error quantile
             return [round(float(np.expm1(log_rent - q)), 0), round(float(np.expm1(log_rent + q)), 0)]
 
@@ -175,9 +204,13 @@ class RentPredictor:
             # shap = the blend's SHAP values in log space (Ensemble.shap_log: each model's SHAP
             # x its Ridge weight, summed). Everything the pasted description changed (text score
             # + flags/furnishing found in it) is summed into ONE factor; SHAP values are additive.
+            # For an apartment, land is always 0: that is part of being an apartment, so its
+            # SHAP value is added to "Property type" (a "Land size" factor would be misleading).
             factors = {}
             for f, s in zip(features, shap, strict=True):
                 name = DESCRIPTION_FACTOR if f in changed else LABELS.get(f, f)
+                if f == "land_perches" and property_type == "Apartment":
+                    name = LABELS["property_type"]
                 factors[name] = factors.get(name, 0.0) + float(s)
             # The model predicts log(rent), so a SHAP value s multiplies the rent by exp(s):
             # effect in % = (exp(s) - 1) x 100, relative to the average training ad.

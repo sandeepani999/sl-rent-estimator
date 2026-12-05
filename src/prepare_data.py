@@ -69,8 +69,10 @@ LOG = []
 
 
 def log(msg, before, after):
+    """Print and record how many rows a cleaning step removed; returns the new row count."""
     print(f"{msg:<60} -{before - after:>6,}  -> {after:>7,} rows")
     LOG.append({"step": msg, "removed": before - after, "rows_after": after})
+    return after
 
 
 def build(df):
@@ -80,13 +82,13 @@ def build(df):
 
     # 1. Keep only house and apartment RENTALS
     df = df[df["category"].isin(["House Rentals", "Apartment Rentals"])].copy()
-    log("Keep house and apartment rentals", n, len(df)); n = len(df)
+    n = log("Keep house and apartment rentals", n, len(df))
 
     # 2. Target: monthly rent. Keep only prices stated per month.
     df = df[df["price"].astype(str).str.contains("/month", na=False)]
     df["rent_lkr"] = df["price"].str.extract(r"Rs\s*([\d,]+)")[0].str.replace(",", "").astype(float)
     df = df.dropna(subset=["rent_lkr"])
-    log("Keep ads with a monthly rent in Rs", n, len(df)); n = len(df)
+    n = log("Keep ads with a monthly rent in Rs", n, len(df))
 
     # 3. Unpack the structured fields
     props = df["properties"].apply(parse_dict)
@@ -105,10 +107,10 @@ def build(df):
     #    unit first seen in the training months cannot reappear in the test months.
     df = df.sort_values("posted")
     df = df.drop_duplicates(subset=["title", "ad_description", "price"])
-    log("Remove exact duplicate ads (same text)", n, len(df)); n = len(df)
+    n = log("Remove exact duplicate ads (same text)", n, len(df))
     spec = ["property_type", "location", "bedrooms", "bathrooms", "size_sqft", "land_perches", "rent_lkr"]
     df = df.drop_duplicates(subset=spec)
-    log("Remove reposted units (same specs and rent)", n, len(df)); n = len(df)
+    n = log("Remove reposted units (same specs and rent)", n, len(df))
 
     # 5. Remove impossible values (fixed domain rules, so applied to all rows)
     ok = (
@@ -119,7 +121,7 @@ def build(df):
         & (df["land_perches"].isna() | df["land_perches"].between(1, 400))
     )
     df = df[ok]
-    log("Remove impossible values (domain rules)", n, len(df)); n = len(df)
+    n = log("Remove impossible values (domain rules)", n, len(df))
 
     # ---- time-based split: from here on, statistics come from TRAINING rows only
     df["split"] = np.where(df["posted"] < pd.Timestamp(CUTOFF, tz="Asia/Colombo"), "train", "test")
@@ -130,7 +132,7 @@ def build(df):
     rps = df["rent_lkr"] / df["size_sqft"]
     lo, hi = rps[tr].quantile(0.005), rps[tr].quantile(0.995)
     df = df[rps.isna() | rps.between(lo, hi)]
-    log(f"Remove extreme rent/sqft (train cut-offs Rs {lo:.0f}-{hi:.0f})", n, len(df)); n = len(df)
+    n = log(f"Remove extreme rent/sqft (train cut-offs Rs {lo:.0f}-{hi:.0f})", n, len(df))
     tr = df["split"] == "train"
 
     # 7. Features from the description text (your own feature engineering)

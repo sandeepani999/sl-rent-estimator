@@ -10,3 +10,9 @@ catboost_info/
 # The raw Kaggle file is 229 MB - over GitHub's 100 MB limit.
 # Download it from Kaggle into data/raw/ (see README).
 data/raw/*.csv
+
+# MLOps working files
+models/challenger/
+logs/
+reports/drift_report_replay_*.html
+reports/drift_*pytest*

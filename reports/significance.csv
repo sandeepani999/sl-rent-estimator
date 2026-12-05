@@ -1,0 +1,13 @@
+model,compared_with,mae_gain_lkr,ci95_low,ci95_high,share_not_better
+"v2 deployed, with ad description: Stacked (Ridge on LightGBM, CatBoost)",Linear Regression (baseline),5302.452,3915.829,6815.207,0.0
+"v2 deployed, with ad description: Stacked (Ridge on LightGBM, CatBoost)",Decision Tree (baseline),9844.686,8261.019,11499.412,0.0
+"v2 deployed, with ad description: Stacked (Ridge on LightGBM, CatBoost)",LightGBM (default),983.892,461.788,1529.819,0.0
+"v2 deployed, with ad description: Stacked (Ridge on LightGBM, CatBoost)",CatBoost (default),476.213,-8.799,940.893,0.028
+"v2 deployed, with ad description: Stacked (Ridge on LightGBM, CatBoost)",Random Forest (tuned),129.841,-696.587,953.158,0.375
+"v2 deployed, with ad description: Stacked (Ridge on LightGBM, CatBoost)",LightGBM (tuned),519.026,96.247,938.416,0.006
+"v2 deployed, with ad description: Stacked (Ridge on LightGBM, CatBoost)",CatBoost (tuned),-69.429,-457.092,287.254,0.648
+"v2 deployed, with ad description: Stacked (Ridge on LightGBM, CatBoost)","v2 deployed, form only: Stacked (Ridge on LightGBM, CatBoost)",2712.608,1749.197,3673.451,0.0
+"v2 deployed, with ad description: Stacked (Ridge on LightGBM, CatBoost)","v1 champion: tuned CatBoost, no keywords/text",4696.215,3492.578,5889.702,0.0
+"v2 deployed, form only: Stacked (Ridge on LightGBM, CatBoost)",Linear Regression (baseline),2589.844,1174.236,4151.431,0.0
+"v2 deployed, form only: Stacked (Ridge on LightGBM, CatBoost)",Decision Tree (baseline),7132.077,5387.28,8993.127,0.0
+"v2 deployed, form only: Stacked (Ridge on LightGBM, CatBoost)","v1 champion: tuned CatBoost, no keywords/text",1983.607,1218.382,2688.649,0.0

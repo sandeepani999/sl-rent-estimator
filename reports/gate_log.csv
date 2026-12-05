@@ -1,2 +1,3 @@
 time_utc,decision,champion_version,challenger_version,reason
 2026-12-05T13:54:34+00:00,INIT,0da28b086adc,-,registered existing model as champion
+2026-12-05T17:16:03+00:00,PROMOTE,0da28b086adc,8050a11afbc7,"MAE improved Rs 41,318 -> Rs 39,334, R2 0.729 -> 0.752"

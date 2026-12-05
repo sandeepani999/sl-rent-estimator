@@ -1,7 +1,11 @@
-model,MAE_LKR,RMSE_LKR,MAPE_%,R2,train_seconds
-Linear Regression (baseline),52413.42,175173.1,35.016,0.212,1.007
-Decision Tree (baseline),47519.966,114846.57,39.071,0.661,0.185
-Random Forest,41344.241,103904.285,33.066,0.723,2.396
-LightGBM (default),42862.283,107912.092,31.637,0.701,0.474
-CatBoost (default),41617.728,103627.322,30.713,0.724,120.228
-CatBoost (tuned),41317.818,102672.388,30.82,0.729,2696.569
+model,features,MAE_LKR,RMSE_LKR,MAPE_%,median_APE_%,R2,cv_mae_lkr,train_seconds
+Linear Regression (baseline),full,41924.055,110872.768,28.843,19.926,0.684,,0.279
+Decision Tree (baseline),full,46466.289,112336.629,36.504,23.014,0.676,,0.114
+LightGBM (default),full,37605.496,95082.455,26.869,18.874,0.768,,0.463
+CatBoost (default),full,37097.816,93134.866,26.747,18.651,0.777,,111.534
+Random Forest (tuned),full,36751.444,98043.216,27.645,19.447,0.753,41410.135,1.373
+LightGBM (tuned),full,37140.63,93225.879,26.789,18.811,0.777,40101.695,1.658
+CatBoost (tuned),full,36552.174,92634.904,26.624,18.604,0.78,39807.518,225.977
+"v2 deployed, with ad description: Stacked (Ridge on LightGBM, CatBoost)",full,36621.603,90527.572,26.806,18.864,0.789,39279.412,
+"v2 deployed, form only: Stacked (Ridge on LightGBM, CatBoost)",structured,39334.211,98267.961,29.52,19.438,0.752,41116.692,
+"v1 champion: tuned CatBoost, no keywords/text",v1,41317.818,102672.388,30.82,20.369,0.729,,

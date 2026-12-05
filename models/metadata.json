@@ -1,5 +1,6 @@
 {
-  "features": [
+  "model_generation": "v2",
+  "features_structured": [
     "property_type",
     "district",
     "location",
@@ -13,15 +14,24 @@
     "has_pool",
     "has_gym",
     "has_hot_water",
-    "has_garden"
+    "has_garden",
+    "kw_luxury",
+    "kw_sea_view",
+    "kw_brand_new",
+    "kw_upstairs",
+    "kw_ground_floor",
+    "kw_servant_room",
+    "kw_office_use",
+    "kw_two_storey",
+    "kw_annex",
+    "kw_security",
+    "kw_lift"
   ],
-  "cat_features": [
+  "features_full": [
     "property_type",
     "district",
     "location",
-    "furnishing"
-  ],
-  "num_features": [
+    "furnishing",
     "bedrooms",
     "bathrooms",
     "size_sqft",
@@ -31,7 +41,25 @@
     "has_pool",
     "has_gym",
     "has_hot_water",
-    "has_garden"
+    "has_garden",
+    "kw_luxury",
+    "kw_sea_view",
+    "kw_brand_new",
+    "kw_upstairs",
+    "kw_ground_floor",
+    "kw_servant_room",
+    "kw_office_use",
+    "kw_two_storey",
+    "kw_annex",
+    "kw_security",
+    "kw_lift",
+    "text_score"
+  ],
+  "cat_features": [
+    "property_type",
+    "district",
+    "location",
+    "furnishing"
   ],
   "options": {
     "property_type": [
@@ -295,75 +323,87 @@
       "Vavuniya - other"
     ]
   },
-  "num_ranges": {
-    "bedrooms": [
-      1.0,
-      3.0,
-      10.0
-    ],
-    "bathrooms": [
-      1.0,
-      2.0,
-      10.0
-    ],
-    "size_sqft": [
-      150.0,
-      1500.0,
-      20000.0
-    ],
-    "land_perches": [
-      0.0,
-      8.0,
-      400.0
-    ],
-    "has_ac": [
-      0.0,
-      0.0,
-      1.0
-    ],
-    "has_parking": [
-      0.0,
-      0.0,
-      1.0
-    ],
-    "has_pool": [
-      0.0,
-      0.0,
-      1.0
-    ],
-    "has_gym": [
-      0.0,
-      0.0,
-      1.0
-    ],
-    "has_hot_water": [
-      0.0,
-      0.0,
-      1.0
-    ],
-    "has_garden": [
-      0.0,
-      0.0,
-      1.0
-    ]
-  },
-  "data_period": "Sep 2022 \u2013 Apr 2023",
+  "data_period": "Sep 2022 - Apr 2023",
+  "n_rows": 16366,
+  "n_train": 10740,
+  "n_test": 5626,
   "ccpi_factor_to_latest": 1.1166228037303363,
   "ccpi_latest_month": "November 2026",
-  "test_mape_pct": 30.82021811600652,
-  "test_median_ape_pct": 20.369220643269472,
-  "best_params": {
-    "depth": 6,
-    "learning_rate": 0.1,
-    "iterations": 1000,
-    "l2_leaf_reg": 3,
-    "bagging_temperature": 0
+  "modes": {
+    "structured": {
+      "model": "Stacked (Ridge on LightGBM, CatBoost)",
+      "cv_mae_lkr": 41116.69225379144,
+      "weights": [
+        0.5808529777448183,
+        0.4458988349345504
+      ],
+      "intercept": -0.29387259936367016,
+      "range_log_q50": 0.1970293021199243,
+      "range_log_q80": 0.4140076016844002,
+      "test_coverage_50": 0.49875577675079985,
+      "test_coverage_80": 0.8053679345894064,
+      "test_metrics": {
+        "MAE_LKR": 39334.21149423141,
+        "RMSE_LKR": 98267.96103323407,
+        "MAPE_%": 29.520287908924043,
+        "median_APE_%": 19.43805312637006,
+        "R2": 0.7519048232654084
+      }
+    },
+    "full": {
+      "model": "Stacked (Ridge on LightGBM, CatBoost)",
+      "cv_mae_lkr": 39279.41176778491,
+      "weights": [
+        0.47324592341678134,
+        0.5495916114534026
+      ],
+      "intercept": -0.24556453945485934,
+      "range_log_q50": 0.1848778998209486,
+      "range_log_q80": 0.3864792563270562,
+      "test_coverage_50": 0.48862424457874154,
+      "test_coverage_80": 0.8114113046569499,
+      "test_metrics": {
+        "MAE_LKR": 36621.60316019556,
+        "RMSE_LKR": 90527.57169562455,
+        "MAPE_%": 26.80570800614703,
+        "median_APE_%": 18.864228582700406,
+        "R2": 0.7894495502938064
+      }
+    }
   },
-  "n_rows": 16366,
   "test_metrics": {
-    "MAE_LKR": 41317.818,
-    "RMSE_LKR": 102672.388,
-    "MAPE_%": 30.82,
-    "R2": 0.729
-  }
+    "MAE_LKR": 39334.21149423141,
+    "RMSE_LKR": 98267.96103323407,
+    "MAPE_%": 29.520287908924043,
+    "median_APE_%": 19.43805312637006,
+    "R2": 0.7519048232654084
+  },
+  "best_params": {
+    "Random Forest": {
+      "n_estimators": 300,
+      "min_samples_leaf": 1,
+      "max_features": 0.3,
+      "max_depth": null
+    },
+    "LightGBM": {
+      "subsample": 0.85,
+      "reg_lambda": 1,
+      "num_leaves": 15,
+      "min_data_per_group": 50,
+      "min_child_samples": 20,
+      "learning_rate": 0.05,
+      "colsample_bytree": 0.9,
+      "cat_smooth": 10
+    },
+    "CatBoost": {
+      "random_strength": 0.5,
+      "learning_rate": 0.03,
+      "l2_leaf_reg": 1,
+      "depth": 8,
+      "bagging_temperature": 0.5
+    }
+  },
+  "cv_scheme": "expanding window by month, validate on 2022-11, 2022-12, 2023-01",
+  "n_trials_per_model": 20,
+  "trained_at": "2026-12-05T17:15:35+00:00"
 }

@@ -1,0 +1,3 @@
+mode,test_ads,MAE_LKR_filtered_test,test_ads_incl_outliers,MAE_LKR_incl_outliers,median_APE_%_filtered,median_APE_%_incl_outliers
+full,5626,36621.603,5678,38275.14,18.864,18.967
+structured,5626,39334.211,5678,41111.853,19.438,19.585

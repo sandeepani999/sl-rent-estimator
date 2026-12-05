@@ -14,6 +14,10 @@ Run:
   python -m src.gate --dry-run        compare only
   python -m src.gate --init-champion  first time only: record the test metrics of the model
                                       already in models/ (read from reports/metrics.csv)
+  python -m src.gate --override "REASON"
+                                      promote even if the challenger scores lower, e.g. when the
+                                      champion's scores are known to be wrong (inflated by a leak).
+                                      The reason and both scores are written to the gate log.
 """
 import argparse
 import csv
@@ -62,6 +66,16 @@ def decide(champion: dict | None, challenger: dict) -> tuple[bool, str]:
     return False, f"R2 dropped too much ({champion['R2']:.3f} -> {challenger['R2']:.3f})"
 
 
+def apply_override(promote: bool, reason: str, override: str | None) -> tuple[bool, str, str]:
+    """Return (promote?, reason, decision label). An override must give a reason; it is logged
+    together with the normal comparison, so the log shows that the gate was overruled and why."""
+    if override is None:
+        return promote, reason, "PROMOTE" if promote else "REJECT"
+    if not override.strip():
+        raise SystemExit("--override needs a reason, e.g. --override \"leakage fix: ...\"")
+    return True, f"OVERRIDE: {override.strip()} | gate said: {reason}", "PROMOTE (override)"
+
+
 def _log(decision: str, reason: str, champ_v, chall_v):
     GATE_LOG.parent.mkdir(parents=True, exist_ok=True)
     new = not GATE_LOG.exists()
@@ -89,6 +103,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--init-champion", action="store_true")
+    ap.add_argument("--override", metavar="REASON",
+                    help="promote even if the gate would reject; the reason is logged")
     args = ap.parse_args()
     if args.init_champion:
         return init_champion()
@@ -105,7 +121,7 @@ def main():
         c = f"{champ[k]:,.3f}" if champ else "-"
         print(f"{k:<12}{c:>14}{chall[k]:>14,.3f}")
 
-    promote, reason = decide(champ, chall)
+    promote, reason, decision = apply_override(*decide(champ, chall), args.override)
     print(("PROMOTE: " if promote else "KEEP CHAMPION: ") + reason)
     if args.dry_run:
         return
@@ -117,7 +133,7 @@ def main():
         for path in [new_file, CHALLENGER / "metadata.json"]:
             shutil.copy2(path, MODELS / path.name)
         print(f"Champion is now {chall_v}. Commit models/ to deploy it.")
-    _log("PROMOTE" if promote else "REJECT", reason, champ_v, chall_v)
+    _log(decision, reason, champ_v, chall_v)
 
 
 if __name__ == "__main__":

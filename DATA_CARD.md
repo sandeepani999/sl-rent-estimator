@@ -12,11 +12,40 @@ as an **indicative November 2026 estimate**.
 | Rental ads | *Sri Lanka Property Ads Dataset* (Kaggle), compiled by Oshan Mudannayake from public ikman.lk ads. Cite as: Oshan Mudannayake. (2022). *Sri Lanka Property Ads Dataset* [Data set]. Kaggle. https://doi.org/10.34740/KAGGLE/DS/2369689 | **ODC Attribution License (ODC-By)**: sharing and derived datasets allowed with attribution. The Kaggle page also states that ownership of the advertisements belongs to their original posters, so this derived dataset keeps no ad text, only structured facts and yes/no flags. |
 | Price index | Colombo Consumer Price Index, compiled by the Department of Census and Statistics (DCS); values taken from Central Bank of Sri Lanka press releases and Weekly Economic Indicators (see `data/external/ccpi_monthly.csv`) | Official public statistics |
 
+## Provenance
+| Item | Value |
+|---|---|
+| Origin | Public rental ads on ikman.lk, collected by the dataset author (not by this project) |
+| Source dataset | *Sri Lanka Property Ads Dataset*, Oshan Mudannayake, Kaggle, DOI [10.34740/KAGGLE/DS/2369689](https://doi.org/10.34740/KAGGLE/DS/2369689), licence ODC-By |
+| Release used | Kaggle download `archive.zip` containing `properties.csv`, file timestamp inside the archive **2023-04-16 02:20:46** (the author's last update). Kaggle does not display a version number for this dataset, so the release is pinned by the checksum below. |
+| Downloaded | 2026-12-04 23:26 (Asia/Colombo) |
+| Raw file | `properties.csv`, **229,385,525 bytes**, 203,874 rows × 26 columns |
+| SHA-256 | `30f0c910fa04b4a7ea8535ab79c5e59a4a2c4c7440b84231e17440ddff2a6c97` (CRC-32 `7bedd6b1`, matches the zip entry) |
+| Posting dates covered | 2022-09-07 to 2023-04-01 (UTC) |
+| Inflation data | `data/external/ccpi_monthly.csv`: DCS Colombo Consumer Price Index from CBSL releases (source per month in the file) |
+| Code | `src/prepare_data.py` (git commit `9595d79` onward); `python -m src.prepare_data` rebuilds every file from the raw file |
+
+Lineage, raw → published (from `reports/cleaning_log.csv`):
+
+| Step | Rows after |
+|---|---|
+| All property ads | 203,874 |
+| House and apartment rentals | 22,400 |
+| Monthly rent stated in Rs | 21,918 |
+| Exact duplicate ads removed | 20,994 |
+| Reposted units removed (earliest kept) | 16,776 |
+| Impossible values removed | 16,523 |
+| Extreme rent/sqft removed (training cut-offs) | **16,366** |
+
+To verify a copy: `certutil -hashfile data\raw\properties.csv SHA256` (Windows) or
+`sha256sum data/raw/properties.csv` must print the SHA-256 above.
+
 Ad text, titles, addresses, user IDs and phone numbers are **not** included; only structured
-fields and yes/no amenity flags derived from the text are kept.
+fields and yes/no flags derived from the text are kept. The model's text component (TF-IDF +
+Ridge) is trained locally from the raw Kaggle file; the ad text itself is never published.
 
 ## Size
-- Raw property ads: 203,874 → house + apartment rentals: 22,400 → **final: 16,366 rows, 21 columns**
+- Raw property ads: 203,874 → house + apartment rentals: 22,400 → **final: 16,366 rows, 33 columns**
 - Time-based split (column `split`): **train 10,740** ads (Sep 2022 – Jan 2023), **test 5,626** ads (Feb – Apr 2023)
 - 12,285 houses, 4,081 apartments; 89 location groups; mostly Colombo (13,263) and Gampaha (1,716)
 
@@ -29,6 +58,11 @@ fields and yes/no amenity flags derived from the text are kept.
 | Reposted units (same type, location, rooms, size, land, rent) | 4,218 |
 | Impossible values (rent < Rs 5,000 or > Rs 3 M; rooms outside 1–10; size outside 150–20,000 sqft; land outside 1–400 perches) | 253 |
 | Extreme rent per sqft (outside the 0.5%–99.5% range of **training** ads: Rs 4–647 per sqft) | 157 |
+
+The 52 **test-month** ads removed by the rent-per-sqft filter are published separately in
+`data/processed/test_outliers.csv` (same columns). They are not used for training or the main
+test score; they let anyone check how much the filter flatters the test score
+(`reports/sensitivity.csv`).
 
 No size or land values were missing in the rental ads; median imputation (by property type and
 bedrooms) is kept as a safeguard for new data. Apartments → land size set to 0 (not applicable).
@@ -53,6 +87,7 @@ November 2022 ≈ 187.0; the spliced value is 187.3 (0.15% difference).
 ## Columns
 | Column | Type | Description | Example |
 |---|---|---|---|
+| row_id | int | Stable row identifier (links to the local text file used for training) | 1042 |
 | posted | datetime | When the ad was posted (Asia/Colombo) | 2023-01-14 10:22 |
 | posted_month | text | Year-month of posting | 2023-01 |
 | split | text | `train` (before 1 Feb 2023) or `test` (from 1 Feb 2023) | train |
@@ -64,7 +99,8 @@ November 2022 ≈ 187.0; the spliced value is 187.3 (0.15% difference).
 | size_sqft | float | Floor area in sqft | 1500 |
 | land_perches | float | Land size (0 for apartments) | 8 |
 | furnishing | text | Furnished / Semi-furnished / Unfurnished / Not stated (from ad text) | Furnished |
-| has_ac, has_parking, has_pool, has_gym, has_hot_water, has_garden | 0/1 | Mentioned in the ad text | 1 |
+| has_ac, has_parking, has_pool, has_gym, has_hot_water, has_garden | 0/1 | Amenity mentioned in the ad text | 1 |
+| kw_luxury, kw_sea_view, kw_brand_new, kw_upstairs, kw_ground_floor, kw_servant_room, kw_office_use, kw_two_storey, kw_annex, kw_security, kw_lift | 0/1 | Keyword mentioned in the ad text (patterns in `src/features.py`) | 0 |
 | rent_lkr | float | **Advertised monthly rent (Rs)** | 70000 |
 | ccpi_at_post | float | CCPI (2021=100) in the posting month | 188.60 |
 | rent_const_feb2023 | float | **Target**: rent in February 2023 prices | 70000 |
@@ -78,7 +114,8 @@ November 2022 ≈ 187.0; the spliced value is 187.3 (0.15% difference).
 - The CCPI "Housing, Water, Electricity, Gas and Other Fuels" group was **not** used because it is
   dominated by utility tariffs, which moved very differently from rents.
 - Heavily weighted towards Colombo and Gampaha; other districts have few ads.
-- Amenity flags come from keyword matching and can miss or misread some ads.
+- Amenity and keyword flags come from pattern matching and can miss or misread some ads
+  (e.g. "no parking" still sets `has_parking`).
 
 ## Intended use
 Teaching and research; an indicative rent guide. Not an official valuation.

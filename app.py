@@ -3,14 +3,16 @@ STEP 3 - THE APPLICATION: Sri Lanka Rent Estimator dashboard (Streamlit)
 Run locally:  streamlit run app.py
 Deployed on:  Streamlit Community Cloud (main file = app.py)
 
-Three tabs:
-  1. Estimate          the form -> rent, calibrated ranges, what drives the estimate
-  2. How it works      a static flow diagram filled in with the values of YOUR last estimate
-  3. Model comparison  test-set results from reports/*.csv, grouped by input type
+Four pages (sidebar navigation):
+  1. Property details      the form
+  2. How it's calculated   animated flow diagram filled in with YOUR values
+  3. Your estimate         rent, calibrated range, what drives the estimate
+  4. Model performance     test-set results from reports/*.csv, like with like
 
 Every prediction goes through the same RentPredictor (validation + model) as the REST API
 in api/main.py, so the app and the API always agree. Every model name shown here is read
 from the deployed model and its metadata, never typed in by hand.
+Pages share the input and the result through st.session_state ("raw" and "bd").
 """
 import html
 from pathlib import Path
@@ -23,12 +25,13 @@ from src.features import KEYWORDS, LABELS
 from src.predictor import LIMITS, RentPredictor
 
 REPORTS = Path("reports")
-TEAL, PURPLE, GREY, RED = "#0f766e", "#6d28d9", "#475569", "#b91c1c"   # diagram + chart colours
-BLUE, LIGHT = "#2563eb", "#cbd5e1"
+ACCENT, ACCENT_LIGHT, GREY, GREY_LIGHT, RED = "#2563eb", "#bfdbfe", "#64748b", "#cbd5e1", "#b91c1c"
+SECONDS_PER_CARD = 0.8          # animation speed on page 2
 
 st.set_page_config(page_title="Sri Lanka Rent Estimator", page_icon="🏠", layout="wide")
 
 
+# ================================================================== shared helpers
 @st.cache_resource          # load the model once, not on every click
 def load_predictor():
     return RentPredictor("models")
@@ -55,409 +58,468 @@ def rs(x) -> str:
     return f"Rs {x:,.0f}"
 
 
+def need_estimate():
+    """Pages 2 and 3 need an estimate. Returns it, or shows a way back to page 1."""
+    bd = st.session_state.get("bd")
+    if bd is None:
+        st.info("No estimate yet. Describe a property first.")
+        if st.button("Go to property details", icon=":material/arrow_back:"):
+            st.switch_page(PAGES["details"])
+    return bd
+
+
 predictor = load_predictor()
 meta, opt = predictor.meta, predictor.options
 modes = meta["modes"]
 plain = {m: plain_model_name(predictor.models[m]) for m in ["structured", "full"]}
+st.session_state.setdefault("run", 0)      # increases on every estimate / replay (restarts animation)
 
-# ------------------------------------------------------------------ header
-st.title("🏠 Sri Lanka Rent Estimator")
-model_line = (f"**Model:** {plain['full']}" if plain["full"] == plain["structured"] else
-              f"**Model:** {plain['structured']} (form only) · {plain['full']} (with description)")
-st.markdown(f"Estimates the monthly asking rent of a house or apartment, learned from "
-            f"{meta['n_rows']:,} ikman.lk rental ads ({meta['data_period']}).  \n{model_line}")
 
-tab_estimate, tab_how, tab_compare = st.tabs(["🏠 Estimate", "🔄 How it works", "📊 Model comparison"])
+# ================================================================== PAGE 1: PROPERTY DETAILS
+def page_details():
+    st.title("Property details")
+    st.caption("Describe the home and press **Estimate rent**.")
+    keep = {"persist_state": "session"}     # the form keeps its values when you switch pages
 
-# ================================================================== TAB 1: ESTIMATE
-with tab_estimate:
     # The widgets allow a wider range than the model accepts on purpose: the data contract in
-    # RentPredictor.validate does the checking, so a bad value is rejected with a clear reason
-    # (and the "How it works" tab shows where the flow stopped).
+    # RentPredictor.validate does the checking, so a bad value is stopped with a clear reason.
     with st.container(border=True):
         c1, c2, c3 = st.columns(3)
         with c1:
             ptype = st.radio("Property type", opt["property_type"], horizontal=True,
-                             index=opt["property_type"].index("House"))
-            district = st.selectbox("District", opt["district"],
-                                    index=opt["district"].index("Colombo"))
+                             index=opt["property_type"].index("House"), key="ptype", **keep)
+            district = st.selectbox("District", opt["district"], index=opt["district"].index("Colombo"),
+                                    key="district", **keep)
             areas = predictor.locations_by_district.get(district, opt["location"])
-            location = st.selectbox("Area", areas, help="Areas with fewer than 15 ads are "
-                                    "grouped as '<district> - other'.")
+            if st.session_state.get("location") not in areas:    # district changed: reset the area
+                st.session_state.pop("location", None)
+            location = st.selectbox("Area", areas, key="location", **keep,
+                                    help="Areas with fewer than 15 ads count as '<district> - other'.")
         with c2:
-            beds = st.number_input("Bedrooms", 0, 30, 3, help="Accepted: %d–%d" % LIMITS["bedrooms"])
-            baths = st.number_input("Bathrooms", 0, 30, 2, help="Accepted: %d–%d" % LIMITS["bathrooms"])
-            furnishing = st.selectbox("Furnishing", opt["furnishing"],
-                                      index=opt["furnishing"].index("Not stated"),
-                                      help="Most ads (76%) do not say.")
+            beds = st.number_input("Bedrooms", 0, 30, 3, key="beds", **keep,
+                                   help="Accepted: %d–%d" % LIMITS["bedrooms"])
+            baths = st.number_input("Bathrooms", 0, 30, 2, key="baths", **keep,
+                                    help="Accepted: %d–%d" % LIMITS["bathrooms"])
+            furnishing = st.selectbox("Furnishing", opt["furnishing"], key="furnishing", **keep,
+                                      index=opt["furnishing"].index("Not stated"))
         with c3:
-            size = st.number_input("Floor area (sqft)", 0, 100_000, 1500, step=50,
+            size = st.number_input("Floor area (sqft)", 0, 100_000, 1500, step=50, key="size", **keep,
                                    help="Accepted: %d–%d sqft" % LIMITS["size_sqft"])
-            land = st.number_input("Land size (perches, houses only)", 0.0, 2000.0, 8.0, step=0.5,
-                                   help="Accepted: %d–%d perches. Ignored for apartments."
-                                   % LIMITS["land_perches"])
+            land = st.number_input("Land size (perches)", 0.0, 2000.0, 8.0, step=0.5, key="land", **keep,
+                                   help="Houses only. Accepted: %d–%d perches." % LIMITS["land_perches"])
 
-        st.write("**Amenities**")
+        st.markdown("**Amenities**")
         a = st.columns(6)
-        flags = {col: a[i].checkbox(label) for i, (col, label) in enumerate([
+        flags = {col: a[i].checkbox(label, key=col, **keep) for i, (col, label) in enumerate([
             ("has_ac", "Air conditioning"), ("has_parking", "Parking"), ("has_pool", "Swimming pool"),
             ("has_gym", "Gym"), ("has_hot_water", "Hot water"), ("has_garden", "Garden")])}
+
         with st.expander("More details (optional)"):
             k = st.columns(4)
             for i, kw in enumerate(KEYWORDS):
-                flags[kw] = k[i % 4].checkbox(LABELS[kw].strip("'"), key=kw)
-        description = st.text_area(
-            "Paste the ad description for a sharper estimate (optional)",
-            placeholder="e.g. Brand new luxury two-storey house with servant room, A/C, hot water ...",
-            help="Used only to calculate this estimate; it is not stored.", max_chars=10_000)
-        submitted = st.button("Estimate rent", type="primary", width="stretch")
+                flags[kw] = k[i % 4].checkbox(LABELS[kw].strip("'"), key=kw, **keep)
+            description = st.text_area(
+                "Ad description", key="description", **keep, max_chars=10_000,
+                placeholder="Paste the ad text for a sharper estimate, e.g. Brand new luxury "
+                            "two-storey house with servant room, A/C, hot water ...",
+                help="Used only for this estimate; it is not stored.")
 
-    if submitted:
-        raw = {"property_type": ptype, "district": district, "location": location,
-               "furnishing": furnishing, "bedrooms": beds, "bathrooms": baths, "size_sqft": size,
-               "land_perches": land, **flags, "description": description}
-        st.session_state["raw"] = raw
-        st.session_state["bd"] = predictor.breakdown(raw)   # every step, for tabs 1 and 2
+        if st.button("Estimate rent", type="primary", width="stretch", icon=":material/calculate:"):
+            raw = {"property_type": ptype, "district": district, "location": location,
+                   "furnishing": furnishing, "bedrooms": beds, "bathrooms": baths, "size_sqft": size,
+                   "land_perches": land, **flags, "description": description}
+            st.session_state["raw"] = raw
+            st.session_state["bd"] = predictor.breakdown(raw)   # every step, for pages 2 and 3
+            st.session_state["run"] += 1
+            st.switch_page(PAGES["how"])
 
-    bd = st.session_state.get("bd")
-    if bd is None:
-        st.info("Fill in the form and press **Estimate rent**.")
-    elif "stopped" in bd:
-        st.error(f"Input not accepted: {bd['stopped']}  \nThe model was not run. "
-                 "See the **How it works** tab.")
+
+# ================================================================== PAGE 2: HOW IT'S CALCULATED
+def flow_cards(bd, raw) -> list:
+    """Six cards (icon, title, lines, style) filled in with the user's own values."""
+    e = html.escape
+    card1 = ("🏠", "Your property", [f"{e(raw['property_type'])} · {e(str(raw['location']))}",
+                                     f"{raw['bedrooms']} bed · {raw['bathrooms']} bath · "
+                                     f"{float(raw['size_sqft']):,.0f} sqft"], "done")
+    if "stopped" in bd:
+        return [card1, ("⛔", "Checks", ["Stopped: " + e(bd["stopped"])], "stopped"),
+                *[(icon, title, ["Not reached"], "off") for icon, title in
+                  [("📝", "Ad text"), ("🌲", "Two models"), ("⚖️", "Blend"), ("💰", "Your estimate")]]]
+    row, res = bd["row"], bd["result"]
+    checks = ["All values accepted"]
+    if row["location"] != raw["location"]:
+        checks.append(f"Area counted as {e(row['location'])}")
+    if bd["mode"] == "full":
+        n = len(bd["detected"])
+        text = ("📝", "Ad text", [f"Found {n} detail{'s' if n != 1 else ''} (e.g. amenities)",
+                                  f"Wording suggests ≈ {rs(bd['text_score_rent'])}"], "done")
     else:
-        res, mode = bd["result"], bd["mode"]
-        m1, m2 = st.columns(2)
-        m1.metric("Market rent, Feb 2023 prices", f"{rs(res['rent_feb2023'])} / month")
-        m2.metric(f"CCPI-adjusted estimate, {res['ccpi_month']}",
-                  f"{rs(res['rent_ccpi_adjusted_estimate'])} / month",
-                  f"+{(meta['ccpi_factor_to_latest'] - 1) * 100:.1f}% general inflation",
-                  delta_color="off")
+        text = ("📝", "Ad text", ["Skipped", "No description pasted"], "off")
+    many = len(bd["members"]) > 1
+    lo80, hi80 = res["range_80_feb2023"]
+    return [card1, ("✅", "Checks", checks, "done"), text,
+            ("🌲", "Two models" if many else "Model",
+             [f"{m['model']} {rs(m['rent'])}" for m in bd["members"]], "done"),
+            ("⚖️", "Blend", ["Weighted mix of both", rs(res["rent_feb2023"])] if many
+             else ["Single model", "Nothing to blend"], "done" if many else "off"),
+            ("💰", "Your estimate", [f"<b>{rs(res['rent_feb2023'])}</b> / month",
+                                     f"80% range {rs(lo80)} – {rs(hi80)}"], "done")]
 
-        # Range bar: 80% range (light), 50% range (dark), estimate (black tick)
+
+def flow_html(cards, run: int) -> str:
+    """2 rows of 3 cards in a 'snake': 1 → 2 → 3, down, then 4 → 5 → 6 drawn right to left,
+    so the arrows never jump back. CSS-only animation: each card fades in and glows in turn.
+    `run` makes the keyframe names new on every estimate/replay, so the animation restarts."""
+    styles = {"done": (ACCENT, "#ffffff", "#0f172a"), "off": (GREY_LIGHT, "#f8fafc", "#94a3b8"),
+              "stopped": (RED, "#fef2f2", "#7f1d1d")}
+    # grid positions (row, column) on a 5-column grid: card, arrow, card, arrow, card
+    spots = [(1, 1), (1, 3), (1, 5), (3, 5), (3, 3), (3, 1)]
+    arrows = [("→", 1, 2), ("→", 1, 4), ("↓", 2, 5), ("←", 3, 4), ("←", 3, 2)]
+    t = SECONDS_PER_CARD
+    parts = []
+    for i, ((icon, title, lines, kind), (r, c)) in enumerate(zip(cards, spots, strict=True)):
+        border, bg, fg = styles[kind]
+        body = "".join(f"<p>{line}</p>" for line in lines)
+        parts.append(f'<div class="card" style="grid-row:{r}; grid-column:{c}; border-color:{border}; '
+                     f'background:{bg}; color:{fg}; animation-delay:{i * t:.1f}s, {i * t:.1f}s">'
+                     f'<div class="head"><span class="icon">{icon}</span>{i + 1} · {title}</div>'
+                     f"{body}</div>")
+    for i, (sym, r, c) in enumerate(arrows):
+        parts.append(f'<div class="arrow" style="grid-row:{r}; grid-column:{c}; '
+                     f'animation-delay:{(i + 0.6) * t:.1f}s">{sym}</div>')
+    css = f"""
+<style>
+@keyframes in{run} {{ from {{opacity:0; transform:translateY(10px)}} to {{opacity:1; transform:none}} }}
+@keyframes glow{run} {{ 0%,100% {{box-shadow:0 1px 2px rgba(15,23,42,.06)}}
+                        50% {{box-shadow:0 0 0 5px rgba(37,99,235,.25)}} }}
+.flow {{display:grid; grid-template-columns:1fr 40px 1fr 40px 1fr; grid-template-rows:auto 34px auto;
+        font-family:"Source Sans 3", "Source Sans Pro", sans-serif;}}
+.card {{border:2px solid; border-radius:12px; padding:14px 16px; min-height:112px; opacity:0;
+        animation: in{run} .5s ease-out forwards, glow{run} {t * 1.5:.1f}s ease-in-out;}}
+.card .head {{font-weight:700; font-size:16px; margin-bottom:6px;}}
+.card .icon {{font-size:20px; margin-right:8px;}}
+.card p {{margin:2px 0; font-size:14.5px; line-height:1.4;}}
+.arrow {{display:flex; align-items:center; justify-content:center; font-size:24px; color:{GREY};
+         opacity:0; animation: in{run} .4s ease-out forwards;}}
+@media (prefers-reduced-motion: reduce) {{
+  .card, .arrow {{animation:none !important; opacity:1 !important;}} }}
+@media (max-width: 700px) {{
+  .flow {{display:flex; flex-direction:column; gap:10px;}} .arrow {{display:none;}} }}
+</style>"""
+    return css + '<div class="flow">' + "".join(parts) + "</div>"
+
+
+def page_how():
+    st.title("How it's calculated")
+    bd = need_estimate()
+    if bd is None:
+        return
+    raw = st.session_state["raw"]
+    st.caption("What happened to your inputs, step by step.")
+    st.html(flow_html(flow_cards(bd, raw), st.session_state["run"]))
+
+    c1, c2, _ = st.columns([1, 2, 3])
+    c1.button("Replay", icon=":material/replay:",
+              on_click=lambda: st.session_state.update(run=st.session_state["run"] + 1))
+    if "stopped" in bd:
+        if c2.button("Fix the inputs", type="primary", icon=":material/arrow_back:"):
+            st.switch_page(PAGES["details"])
+    elif c2.button("See your estimate →", type="primary"):
+        st.switch_page(PAGES["estimate"])
+
+    if "stopped" not in bd:
+        with st.expander("Learn more"):
+            members = " + ".join(f"{m['weight']:.2f} × log({m['model']})" for m in bd["members"])
+            st.markdown(
+                f"- **Checks** use the same limits as the data cleaning (e.g. bedrooms "
+                f"{LIMITS['bedrooms'][0]}–{LIMITS['bedrooms'][1]}), so the model only sees inputs like "
+                "its training data.\n"
+                "- **Ad text:** keywords are found with the same rules as in training. A TF-IDF + Ridge "
+                "model turns the wording into a *text score* (its own guess of the rent), which the "
+                "models use as one more input.\n"
+                f"- **Blend:** both models predict log(rent). Ridge combines them: log(rent) = "
+                f"{members} {bd['intercept']:+.3f}, then converted back to rupees.\n"
+                "- The app and the REST API run exactly this code (src/predictor.py).")
+
+
+# ================================================================== PAGE 3: YOUR ESTIMATE
+def page_estimate():
+    st.title("Your estimate")
+    bd = need_estimate()
+    if bd is None:
+        return
+    if "stopped" in bd:
+        st.error(f"Input not accepted: {bd['stopped']}")
+        if st.button("Fix the inputs", icon=":material/arrow_back:"):
+            st.switch_page(PAGES["details"])
+        return
+    res, mode = bd["result"], bd["mode"]
+
+    c1, c2 = st.columns(2)
+    c1.metric("Feb 2023 prices", f"{rs(res['rent_feb2023'])} / month", border=True)
+    c2.metric(f"CCPI-adjusted, {res['ccpi_month']}", f"{rs(res['rent_ccpi_adjusted_estimate'])} / month",
+              border=True)
+
+    with st.container(border=True):
+        st.markdown("**Likely range**")
         lo50, hi50 = res["range_50_feb2023"]
         lo80, hi80 = res["range_80_feb2023"]
         bands = pd.DataFrame([{"range": "80% range", "lo": lo80, "hi": hi80},
                               {"range": "50% range", "lo": lo50, "hi": hi50}])
-        x = alt.X("lo:Q", title="Monthly rent, Feb 2023 prices (Rs)", axis=alt.Axis(format=",.0f"))
-        chart = (alt.Chart(bands).mark_bar(height=26).encode(
-                     x=x, x2="hi:Q",
+        chart = (alt.Chart(bands).mark_bar(height=28, cornerRadius=4).encode(
+                     x=alt.X("lo:Q", title="Monthly rent, Feb 2023 prices (Rs)",
+                             axis=alt.Axis(format=",.0f"), scale=alt.Scale(zero=False, padding=20)),
+                     x2="hi:Q",
                      color=alt.Color("range:N", scale=alt.Scale(domain=["80% range", "50% range"],
-                                                                range=["#bfdbfe", BLUE]),
+                                                                range=[ACCENT_LIGHT, ACCENT]),
                                      legend=alt.Legend(title=None, orient="top")),
-                     tooltip=[alt.Tooltip("range:N"), alt.Tooltip("lo:Q", format=",.0f"),
-                              alt.Tooltip("hi:Q", format=",.0f")])
+                     tooltip=["range", alt.Tooltip("lo:Q", format=",.0f", title="from"),
+                              alt.Tooltip("hi:Q", format=",.0f", title="to")])
                  + alt.Chart(pd.DataFrame({"lo": [res["rent_feb2023"]]}))
-                     .mark_tick(color="black", thickness=3, size=40).encode(x="lo:Q"))
-        st.write(f"**Likely range:** {rs(lo50)} – {rs(hi50)} (50% range) · "
-                 f"{rs(lo80)} – {rs(hi80)} (80% range)")
-        st.altair_chart(chart, width="stretch", height=90)
-        st.caption(f"Ranges are calibrated on held-out months: on the test ads, the 50% range "
-                   f"contained the real rent {modes[mode]['test_coverage_50']:.0%} of the time and "
-                   f"the 80% range {modes[mode]['test_coverage_80']:.0%} of the time.")
+                     .mark_tick(color="#0f172a", thickness=3, size=44).encode(x="lo:Q"))
+        st.altair_chart(chart, width="stretch", height=110)
+        st.write(f"Most likely between **{rs(lo50)} and {rs(hi50)}**; very likely between "
+                 f"{rs(lo80)} and {rs(hi80)}. On ads the model never saw, the real rent fell inside the "
+                 f"dark bar {modes[mode]['test_coverage_50']:.0%} of the time and inside the light bar "
+                 f"{modes[mode]['test_coverage_80']:.0%} of the time.")
 
-        st.write(f"**Estimate made {res['mode']}** with {plain[mode]}.")
-        if bd["detected"]:
-            st.info("Found in the description: " + ", ".join(bd["detected"]))
-
-        st.subheader("What drives this estimate")
-        f = pd.DataFrame(res["top_factors"])
-        f["direction"] = f["effect_pct"].map(lambda e: "raises the rent" if e > 0 else "lowers the rent")
-        bars = alt.Chart(f).mark_bar().encode(
-            x=alt.X("effect_pct:Q", title="Effect on this estimate vs an average ad (%)"),
-            y=alt.Y("feature:N", sort=None, title=None, axis=alt.Axis(labelLimit=260)),
-            color=alt.Color("direction:N", scale=alt.Scale(domain=["raises the rent", "lowers the rent"],
-                                                           range=["#16a34a", RED]),
-                            legend=alt.Legend(title=None, orient="top")),
+    with st.container(border=True):
+        st.markdown("**What drives this estimate**")
+        f = pd.DataFrame(res["top_factors"]).head(5)
+        f["label"] = f["effect_pct"].map(lambda e: f"{e:+.0f}%")
+        f["direction"] = f["effect_pct"].map(lambda e: "raises" if e > 0 else "lowers")
+        base = alt.Chart(f).encode(y=alt.Y("feature:N", sort=None, title=None,
+                                           axis=alt.Axis(labelLimit=260, labelFontSize=13)))
+        bars = base.mark_bar(cornerRadius=3).encode(
+            x=alt.X("effect_pct:Q", title="Effect compared with an average ad (%)"),
+            color=alt.Color("direction:N", scale=alt.Scale(domain=["raises", "lowers"],
+                                                           range=[ACCENT, GREY_LIGHT]), legend=None),
             tooltip=["feature", alt.Tooltip("effect_pct:Q", format="+.1f", title="effect %")])
-        st.altair_chart(bars, width="stretch", height=48 * len(f) + 90)
-        st.caption(
-            "How this is computed: both models predict log(rent), so their SHAP values add up. "
-            "The blend's SHAP value for each input = Ridge weight × LightGBM's SHAP + Ridge weight × "
-            "CatBoost's SHAP. Everything the pasted description changed (its wording score and any "
-            "flags found in it) is summed into one factor, **Ad description text**. A SHAP value s "
-            "multiplies the rent by exp(s), so the bar shows (exp(s) − 1) × 100%. These explain what "
-            "the **model** learned from ads, not what causes rents.")
+        # +x% labels to the right of rising bars, -x% labels to the left of falling bars
+        text = base.encode(x="effect_pct:Q", text="label:N")
+        up = text.mark_text(dx=6, align="left", fontSize=13).transform_filter("datum.effect_pct > 0")
+        down = text.mark_text(dx=-6, align="right", fontSize=13).transform_filter("datum.effect_pct <= 0")
+        st.altair_chart(bars + up + down, width="stretch", height=50 * len(f) + 70)
+        said = [f"**{t['feature']}** {t['direction']} it by {abs(t['effect_pct']):.0f}%"
+                for t in f.head(2).to_dict("records")]
+        st.write("Compared with an average ad, " + " and ".join(said) + ".")
 
-        with st.expander("What do the two numbers mean?"):
-            st.write(
-                "The model learned from ads posted **Sep 2022 – Apr 2023**, a period of high inflation. "
-                "Every rent was first converted to **February 2023 prices** with the official Colombo "
-                "Consumer Price Index (CCPI), so ads from different months are comparable. The first "
-                "number is the model's estimate in those prices.\n\n"
-                f"The second number scales it by the change in the CCPI up to {res['ccpi_month']}. The "
-                "CCPI measures **general** prices, not rents, so treat it as a rough guide. Both are "
-                "**asking** rents (what ads ask for), which can differ from agreed rents.")
+    with st.expander("Learn more: how the factors are computed"):
+        st.markdown(
+            "Both models predict log(rent), so their SHAP values add up. For each input, the blend's "
+            "SHAP value = Ridge weight × LightGBM's SHAP + Ridge weight × CatBoost's SHAP. Everything the "
+            "pasted description changed (its wording score and any keywords found in it) is summed into "
+            "one factor, **Ad description text**. A SHAP value s multiplies the rent by exp(s), so the "
+            "chart shows (exp(s) − 1) × 100%. These explain what the **model** learned from ads, not "
+            "what causes rents.")
+    with st.expander("Learn more: which model made this estimate"):
+        st.markdown(f"- **Mode:** {res['mode']} ({plain[mode]})\n"
+                    f"- **Model version:** `{res['model_version']}`")
+        if bd["detected"]:
+            st.markdown("- **Found in the description:** " + ", ".join(bd["detected"]))
+    with st.expander("Learn more: the two prices"):
+        st.markdown(
+            "The model learned from ads posted **Sep 2022 – Apr 2023**, a time of high inflation. Every "
+            "rent was converted to **February 2023 prices** with the official Colombo Consumer Price "
+            "Index (CCPI), so ads from different months are comparable.\n\n"
+            f"The second price scales the estimate by the CCPI change up to {res['ccpi_month']} "
+            f"(× {meta['ccpi_factor_to_latest']:.3f}). The CCPI measures **general** prices, not rents, "
+            "so treat it as a rough guide. Both are **asking** rents, which can differ from agreed rents.")
 
-# ================================================================== TAB 2: HOW IT WORKS
-BOX_CSS = """
-<style>
-.flow {display:grid; grid-template-columns:1fr 28px 1fr 28px 1fr; gap:10px 0; align-items:stretch;
-       font-family:sans-serif;}
-.box {border:2px solid; border-radius:10px; padding:10px 12px; min-height:118px;}
-.box h4 {margin:0 0 6px 0; font-size:15px;}
-.box p {margin:2px 0; font-size:14px; line-height:1.35;}
-.arrow {display:flex; align-items:center; justify-content:center; font-size:22px; color:#64748b;}
-.down {grid-column:1 / span 5; text-align:right; padding-right:16%; font-size:13px; color:#64748b;}
-.legend {font-family:sans-serif; font-size:13px; color:#334155; margin-top:10px;}
-.sw {display:inline-block; width:12px; height:12px; border-radius:3px; margin:0 4px 0 12px;
-     vertical-align:middle;}
-</style>
-"""
-STYLES = {   # border colour, background colour
-    "data": (TEAL, "#ccfbf1"), "model": (PURPLE, "#ede9fe"), "result": (GREY, "#e2e8f0"),
-    "stopped": (RED, "#fee2e2"), "off": ("#cbd5e1", "#f8fafc"),
-}
+    if st.button("Start a new estimate", icon=":material/edit:"):
+        st.switch_page(PAGES["details"])
 
 
-def box(n, title, lines, kind):
-    border, bg = STYLES[kind]
-    color = "#94a3b8" if kind == "off" else "#0f172a"
-    body = "".join(f"<p>{line}</p>" for line in lines)
-    return (f'<div class="box" style="border-color:{border}; background:{bg}; color:{color}">'
-            f"<h4>{n} · {title}</h4>{body}</div>")
-
-
-def flow_boxes(bd, raw) -> list:
-    """The six boxes, filled in with the values of the user's last estimate."""
-    e = html.escape
-    if bd is None:                                   # nothing estimated yet: describe the steps
-        return [box(1, "Your inputs", ["Type, area, rooms, size"], "data"),
-                box(2, "Checks", ["Is every value allowed?"], "data"),
-                box(3, "Ad text", ["Keywords + text score, if you paste a description"], "data"),
-                box(4, "Two models", ["LightGBM and CatBoost each predict the rent"], "model"),
-                box(5, "Blend", ["Ridge combines the two predictions"], "model"),
-                box(6, "Result", ["Rent, CCPI-adjusted rent, likely range"], "result")]
-    area = e(str(raw["location"]))
-    size = f"{float(raw['size_sqft']):,.0f} sqft"
-    b1 = box(1, "Your inputs", [f"{e(raw['property_type'])} in {area}",
-                                f"{raw['bedrooms']} bed · {raw['bathrooms']} bath · {size}"], "data")
-    if "stopped" in bd:
-        b2 = box(2, "Checks", ["<b>Stopped:</b> " + e(bd["stopped"]), "The flow ends here."], "stopped")
-        off = [box(3, "Ad text", ["not reached"], "off"), box(4, "Two models", ["not reached"], "off"),
-               box(5, "Blend", ["not reached"], "off"), box(6, "Result", ["not reached"], "off")]
-        return [b1, b2, *off]
-    row, res = bd["row"], bd["result"]
-    checks = ["Passed ✓ every value is in the allowed range"]
-    if row["location"] != raw["location"]:
-        checks.append(f"Area grouped as {e(row['location'])}")
-    if raw["property_type"] == "Apartment":
-        checks.append("Land set to 0 (apartment)")
-    b2 = box(2, "Checks", checks, "data")
-    if bd["mode"] == "full":
-        found = ", ".join(e(d) for d in bd["detected"]) or "no extra keywords"
-        b3 = box(3, "Ad text", [f"Found: {found}",
-                                f"Text score: wording alone suggests ≈ {rs(bd['text_score_rent'])}"], "data")
-    else:
-        b3 = box(3, "Ad text", ["Skipped: no description pasted"], "off")
-    b4 = box(4, "Two models" if len(bd["members"]) > 1 else "Model",
-             [f"{m['model']}: {rs(m['rent'])}" for m in bd["members"]], "model")
-    if len(bd["members"]) > 1:
-        weights = " + ".join(f"{m['weight']:.2f} × {m['model']}" for m in bd["members"])
-        b5 = box(5, "Blend", [f"Ridge weights (log scale): {weights} {bd['intercept']:+.2f}",
-                              f"Blended: <b>{rs(res['rent_feb2023'])}</b>"], "model")
-    else:
-        b5 = box(5, "Blend", ["Single model: nothing to blend"], "off")
-    lo80, hi80 = res["range_80_feb2023"]
-    b6 = box(6, "Result", [f"Feb 2023: <b>{rs(res['rent_feb2023'])}</b>",
-                           f"CCPI-adjusted ({e(res['ccpi_month'])}): "
-                           f"{rs(res['rent_ccpi_adjusted_estimate'])}",
-                           f"80% range: {rs(lo80)} – {rs(hi80)}"], "result")
-    return [b1, b2, b3, b4, b5, b6]
-
-
-with tab_how:
-    bd, raw = st.session_state.get("bd"), st.session_state.get("raw")
-    st.write("What happens when you press **Estimate rent**" +
-             (" (showing your last estimate):" if bd else
-              ". Make an estimate in the first tab and this diagram fills in with your values."))
-    b = flow_boxes(bd, raw)
-    arrow = '<div class="arrow">→</div>'
-    st.html(BOX_CSS + '<div class="flow">' + b[0] + arrow + b[1] + arrow + b[2]
-            + '<div class="down">↓ continues on the next row ↓</div>'
-            + b[3] + arrow + b[4] + arrow + b[5] + "</div>"
-            + f'<div class="legend"><span class="sw" style="background:{TEAL}"></span>data steps'
-              f'<span class="sw" style="background:{PURPLE}"></span>model steps'
-              f'<span class="sw" style="background:{GREY}"></span>result'
-              f'<span class="sw" style="background:{RED}"></span>stopped'
-              f'<span class="sw" style="background:#cbd5e1"></span>skipped</div>')
-    st.caption("The app and the REST API run exactly this code (src/predictor.py). Both models "
-               "predict log(rent); Ridge combines the logs, and the result is converted back to rupees.")
-
-# ================================================================== TAB 3: MODEL COMPARISON
-SHORT = {   # long names in reports/metrics.csv -> short chart labels
-    "Linear Regression (baseline)": "Linear Regression", "Decision Tree (baseline)": "Decision Tree",
-}
+# ================================================================== PAGE 4: MODEL PERFORMANCE
+SHORT = {"Linear Regression (baseline)": "Linear Regression", "Decision Tree (baseline)": "Decision Tree"}
 
 
 def chart_label(name: str) -> str:
     if name.startswith("v2 deployed"):
-        return "★ Deployed model (v2)"
+        return "★ Deployed model"
     if name.startswith("v1"):
         return "Previous model (v1)"
     return SHORT.get(name, name)
 
 
-with tab_compare:
-    metrics, significance, selection = load_reports()
-    st.write(f"Every number below was measured **once** on **{meta['n_test']:,} ads from Feb–Apr 2023** "
-             f"that the models never saw (trained on {meta['n_train']:,} earlier ads). Models are "
-             "compared **only with models that had the same inputs**.")
-
-    m = metrics.copy()
-    m["inputs"] = m["features"].map({"full": "With ad description", "structured": "Form only",
-                                     "v1": "Form only"})
-    m["label"] = m["model"].map(chart_label)
-    m["role"] = m["model"].map(lambda n: "deployed" if n.startswith("v2") else
-                               "previous" if n.startswith("v1") else "other")
-
-    measure = st.radio("Measure", ["Average error (MAE, Rs)", "Typical % error (median)", "R² (0–1)"],
-                       horizontal=True)
-    col, fmt, better = {"Average error (MAE, Rs)": ("MAE_LKR", ",.0f", "shorter is better"),
-                        "Typical % error (median)": ("median_APE_%", ".1f", "shorter is better"),
-                        "R² (0–1)": ("R2", ".3f", "longer is better")}[measure]
-
-    st.subheader("1 · Accuracy, grouped by input type")
-    left, right = st.columns([3, 2])
-    for container, group in [(left, "With ad description"), (right, "Form only")]:
-        g = m[m["inputs"] == group].sort_values(col, ascending=(col != "R2"))
-        c = alt.Chart(g).mark_bar().encode(
-            x=alt.X(f"{col}:Q", title=f"{measure} – {better}"),
-            y=alt.Y("label:N", sort=None, title=None, axis=alt.Axis(labelLimit=260)),
-            color=alt.Color("role:N", scale=alt.Scale(domain=["deployed", "previous", "other"],
-                                                      range=[BLUE, GREY, LIGHT]), legend=None),
-            tooltip=["model", alt.Tooltip(f"{col}:Q", format=fmt)])
-        text = c.mark_text(align="left", dx=4).encode(text=alt.Text(f"{col}:Q", format=fmt),
-                                                      color=alt.value("#0f172a"))
-        container.markdown(f"**{group}**")
-        container.altair_chart((c + text), width="stretch", height=max(34 * len(g) + 50, 160))
-    full_m = m[m["model"].str.startswith("v2 deployed, with")].iloc[0]
-    st.caption(f"Blue = deployed model, grey = the previous model (v1). The baselines and single models "
-               f"were trained with the description inputs, so they appear only in that group. On average "
-               f"the deployed model is off by {rs(full_m['MAE_LKR'])} a month with a description; for a "
-               f"typical ad the error is about {full_m['median_APE_%']:.0f}%.")
-
-    # ---- 2. does the text help?
-    st.subheader("2 · Does pasting the ad description help?")
-    form_m = m[m["model"].str.startswith("v2 deployed, form")].iloc[0]
-    k1, k2, k3 = st.columns(3)
-    k1.metric("Form only (MAE)", rs(form_m["MAE_LKR"]))
-    k2.metric("With description (MAE)", rs(full_m["MAE_LKR"]),
-              f"{full_m['MAE_LKR'] - form_m['MAE_LKR']:,.0f} Rs", delta_color="inverse")
-    txt = significance[significance["model"].str.startswith("v2 deployed, with")
-                       & significance["compared_with"].str.startswith("v2 deployed, form")]
-    if len(txt):
-        r = txt.iloc[0]
-        verdict = "a real gain ✔" if r["ci95_low"] > 0 else "not a clear gain"
-        k3.metric("95% interval of the gain", f"Rs {r['ci95_low']:,.0f} – {r['ci95_high']:,.0f}", verdict,
-                  delta_color="normal" if r["ci95_low"] > 0 else "off")
-
-    # ---- 3. which differences are real? (like with like only)
-    st.subheader("3 · Which differences are real?")
+def significance_chart(significance, m):
+    """Paired-bootstrap intervals, like with like only."""
     s = significance.copy()
-    s["group"] = s["model"].map(lambda n: "With ad description" if "with ad description" in n
-                                else "Form only")
-    s["other_inputs"] = s["compared_with"].map(
-        lambda n: m.set_index("model").loc[n, "inputs"] if n in set(m["model"]) else None)
-    s = s[s["group"] == s["other_inputs"]].copy()           # like with like
-    prefix = s["group"].map({"With ad description": "", "Form only": "Form only: "})
-    s["vs"] = prefix + "vs " + s["compared_with"].map(chart_label)
+    s["group"] = s["model"].map(lambda n: "With description" if "with ad description" in n else "Form only")
+    s = s[s["group"] == s["compared_with"].map(m.set_index("model")["inputs"])].copy()
+    s["vs"] = s["group"].map({"With description": "", "Form only": "Form only: "}) \
+        + "vs " + s["compared_with"].map(chart_label)
     s["verdict"] = s.apply(lambda r: "deployed model better" if r["ci95_low"] > 0 else
                            "deployed model worse" if r["ci95_high"] < 0 else "no clear difference", axis=1)
     base = alt.Chart(s).encode(y=alt.Y("vs:N", sort=None, title=None, axis=alt.Axis(labelLimit=260)))
     color = alt.Color("verdict:N", scale=alt.Scale(
         domain=["deployed model better", "no clear difference", "deployed model worse"],
-        range=["#16a34a", "#94a3b8", RED]), legend=alt.Legend(title=None, orient="top"))
-    ci = (base.mark_rule(strokeWidth=3).encode(x=alt.X("ci95_low:Q", title="Rs saved per ad by the "
-                                                       "deployed model (95% interval)"),
-                                               x2="ci95_high:Q", color=color)
-          + base.mark_point(filled=True, size=80).encode(
-              x="mae_gain_lkr:Q", color=color,
-              tooltip=["compared_with", alt.Tooltip("mae_gain_lkr:Q", format=",.0f", title="gain Rs"),
-                       alt.Tooltip("ci95_low:Q", format=",.0f"), alt.Tooltip("ci95_high:Q", format=",.0f")])
-          + alt.Chart(pd.DataFrame({"x": [0]})).mark_rule(strokeDash=[4, 4]).encode(x="x:Q"))
-    st.altair_chart(ci, width="stretch", height=34 * len(s) + 40)
-    st.caption("Paired bootstrap: the test ads were resampled 2,000 times and the error difference "
-               "recomputed each time. If the line crosses the dashed zero line, the difference could "
-               "be luck.")
+        range=[ACCENT, GREY_LIGHT, GREY]), legend=alt.Legend(title=None, orient="top"))
+    chart = (base.mark_rule(strokeWidth=3).encode(
+                 x=alt.X("ci95_low:Q", title="Rs saved per ad by the deployed model (95% interval)"),
+                 x2="ci95_high:Q", color=color)
+             + base.mark_point(filled=True, size=80).encode(
+                 x="mae_gain_lkr:Q", color=color,
+                 tooltip=["compared_with", alt.Tooltip("mae_gain_lkr:Q", format=",.0f", title="gain Rs"),
+                          alt.Tooltip("ci95_low:Q", format=",.0f"),
+                          alt.Tooltip("ci95_high:Q", format=",.0f")])
+             + alt.Chart(pd.DataFrame({"x": [0]})).mark_rule(strokeDash=[4, 4], color=GREY).encode(x="x:Q"))
+    return chart, len(s)
 
-    # ---- 4. why a blend and not a single model? (filled in from the reports, see below)
-    st.subheader("4 · Why a blend and not one model?")
+
+def why_blend_text(selection) -> str:
+    """The reason for the deployed choice, written from the validation numbers (not by hand)."""
     by_month = [c for c in selection.columns if c.startswith("mae_")]
-    sel = selection.copy()
-    sel["mode"] = sel["mode"].map({"full": "With ad description", "structured": "Form only"})
-    show = sel.rename(columns={"candidate": "Candidate", "cv_mae_lkr": "Validation MAE (mean)",
-                               **{c: f"MAE {c[4:]}" for c in by_month}})
-    st.dataframe(show, hide_index=True, width="stretch",
-                 column_config={c: st.column_config.NumberColumn(format="%,.0f")
-                                for c in show.columns if "MAE" in c})
-    cat = significance[significance["model"].str.startswith("v2 deployed, with")
-                       & (significance["compared_with"] == "CatBoost (tuned)")]
-    if len(cat):
-        r = cat.iloc[0]
-        if r["ci95_low"] <= 0 <= r["ci95_high"]:
-            st.warning(f"**Honest result:** on the test months the deployed blend is **not** "
-                       f"significantly better than tuned CatBoost alone (difference {rs(r['mae_gain_lkr'])}, "
-                       f"95% interval {rs(r['ci95_low'])} to {rs(r['ci95_high'])}).")
-    # The reason for the deployed choice, written from the validation numbers (not by hand)
-    reasons = []
-    for key, label in [("structured", "Form only"), ("full", "With ad description")]:
+    lines = []
+    for key, label in [("structured", "Form only"), ("full", "With description")]:
         rows = selection[selection["mode"] == key].set_index("candidate")
         chosen = modes[key]["model"]
         singles = rows.loc[[c for c in ["LightGBM", "CatBoost"] if c in rows.index]]
-        best_single = singles["cv_mae_lkr"].idxmin()
-        line = (f"- **{label}:** {plain[key]} had a validation MAE of {rs(rows.loc[chosen, 'cv_mae_lkr'])}; "
-                f"the best single model ({best_single}) had {rs(rows.loc[best_single, 'cv_mae_lkr'])}")
-        if by_month and chosen != best_single:
-            gaps = [rows.loc[best_single, c] - rows.loc[chosen, c] for c in by_month]
-            wins = sum(g > 0 for g in gaps)
-            line += (f", and the blend was better in **{wins} of {len(by_month)}** validation months "
-                     f"(by {rs(min(gaps))} to {rs(max(gaps))} a month)")
-        reasons.append(line + ".")
-    st.markdown("**Why it is kept:** the deployed setup was fixed *before* the test months were "
-                "opened, by the lowest month-by-month validation error (table above), so it was "
-                "not chosen by looking at the test results.\n" + "\n".join(reasons))
+        best = singles["cv_mae_lkr"].idxmin()
+        line = (f"- **{label}:** {plain[key]}: validation MAE {rs(rows.loc[chosen, 'cv_mae_lkr'])}; "
+                f"best single model ({best}): {rs(rows.loc[best, 'cv_mae_lkr'])}")
+        if by_month and chosen != best:
+            gaps = [rows.loc[best, c] - rows.loc[chosen, c] for c in by_month]
+            line += (f". The blend was better in **{sum(g > 0 for g in gaps)} of {len(by_month)}** "
+                     f"validation months (by {rs(min(gaps))} to {rs(max(gaps))})")
+        lines.append(line + ".")
+    return ("The setup was fixed **before** the test months were opened, by the lowest month-by-month "
+            "validation error, so it was not chosen by looking at test results.\n" + "\n".join(lines))
 
-    # ---- 5. can you trust the ranges?
-    st.subheader("5 · Can you trust the ranges?")
-    cov = pd.DataFrame([{"range": f"{'Form only' if k == 'structured' else 'With description'} · {p}% range",
-                         "promised": p / 100, "achieved": modes[k][f"test_coverage_{p}"]}
-                        for k in ["structured", "full"] for p in (50, 80)])
-    cov_chart = (alt.Chart(cov).mark_bar(color=BLUE).encode(
-                     x=alt.X("achieved:Q", title="Share of test ads whose real rent fell inside the range",
-                             axis=alt.Axis(format="%"), scale=alt.Scale(domain=[0, 1])),
-                     y=alt.Y("range:N", sort=None, title=None, axis=alt.Axis(labelLimit=260)),
-                     tooltip=["range", alt.Tooltip("achieved:Q", format=".1%")])
-                 + alt.Chart(cov).mark_tick(color="black", thickness=3, size=30).encode(
-                     x="promised:Q", y=alt.Y("range:N", sort=None)))
-    st.altair_chart(cov_chart, width="stretch", height=180)
-    st.caption("Black tick = what the range promises; blue bar = what actually happened on the test ads. "
-               "Bar ending at the tick = honest ranges.")
+
+def page_performance():
+    metrics, significance, selection = load_reports()
+    st.title("Model performance")
+    st.caption(f"Measured once on {meta['n_test']:,} ads from Feb–Apr 2023 that the models never saw "
+               f"(trained on {meta['n_train']:,} earlier ads).")
+
+    m = metrics.copy()
+    m["inputs"] = m["features"].map({"full": "With description", "structured": "Form only",
+                                     "v1": "Form only"})
+    m["label"] = m["model"].map(chart_label)
+    m["role"] = m["model"].map(lambda n: "deployed" if n.startswith("v2") else "other")
+    full_m = m[m["model"].str.startswith("v2 deployed, with")].iloc[0]
+    form_m = m[m["model"].str.startswith("v2 deployed, form")].iloc[0]
+    lin = m[(m["model"] == "Linear Regression (baseline)") & (m["inputs"] == "With description")].iloc[0]
+
+    # ---- KPI cards
+    k1, k2, k3 = st.columns(3)
+    k1.metric("Average error, deployed model", rs(full_m["MAE_LKR"]), border=True,
+              help="Mean absolute error per ad when a description is given.")
+    k1.caption(f"With description · form only: {rs(form_m['MAE_LKR'])}")
+    k2.metric("Lower error than Linear Regression", f"{1 - full_m['MAE_LKR'] / lin['MAE_LKR']:.0%}",
+              border=True, help="Both models were given the same inputs (form + description).")
+    k2.caption(f"{rs(full_m['MAE_LKR'])} vs {rs(lin['MAE_LKR'])}, same inputs")
+    k3.metric("80% range coverage", f"{modes['full']['test_coverage_80']:.0%}", border=True,
+              help="Share of test ads whose real rent fell inside the 80% range.")
+    k3.caption(f"Promised 80% · form only: {modes['structured']['test_coverage_80']:.0%}")
+
+    # ---- headline chart: like with like, toggle between input types
+    with st.container(border=True):
+        top_l, top_r = st.columns([3, 2])
+        top_l.markdown("**Deployed model vs other models, same inputs**")
+        group = top_r.segmented_control("Inputs", ["With description", "Form only"],
+                                        default="With description", required=True,
+                                        label_visibility="collapsed", key="perf_group")
+        g = m[m["inputs"] == group].sort_values("MAE_LKR")
+        bars = alt.Chart(g).mark_bar(cornerRadius=3).encode(
+            x=alt.X("MAE_LKR:Q", title="Average error per ad (Rs) – shorter is better",
+                    axis=alt.Axis(format=",.0f")),
+            y=alt.Y("label:N", sort=None, title=None, axis=alt.Axis(labelLimit=260, labelFontSize=13)),
+            color=alt.Color("role:N", scale=alt.Scale(domain=["deployed", "other"],
+                                                      range=[ACCENT, GREY_LIGHT]), legend=None),
+            tooltip=["model", alt.Tooltip("MAE_LKR:Q", format=",.0f", title="MAE Rs"),
+                     alt.Tooltip("median_APE_%:Q", format=".1f", title="median % error"),
+                     alt.Tooltip("R2:Q", format=".3f")])
+        text = bars.mark_text(align="left", dx=5, fontSize=12).encode(
+            text=alt.Text("MAE_LKR:Q", format=",.0f"), color=alt.value("#0f172a"))
+        st.altair_chart(bars + text, width="stretch", height=max(42 * len(g) + 60, 170))
+        st.caption("With description: every model got the form and the ad text. Form only: the baselines "
+                   "were not trained without the text, so the deployed model is compared with the previous "
+                   "model (v1).")
+
+    # ---- details in expanders
+    with st.expander("Which differences are real?"):
+        chart, n = significance_chart(significance, m)
+        st.altair_chart(chart, width="stretch", height=36 * n + 60)
+        st.caption("Paired bootstrap: the test ads were resampled 2,000 times. If a line crosses the "
+                   "dashed zero line, the difference could be luck.")
+        txt = significance[significance["model"].str.startswith("v2 deployed, with")
+                           & significance["compared_with"].str.startswith("v2 deployed, form")]
+        if len(txt):
+            r = txt.iloc[0]
+            st.markdown(f"**Does the ad description help?** It saves {rs(r['ci95_low'])} – "
+                        f"{rs(r['ci95_high'])} per ad (95% interval).")
+        cat = significance[significance["model"].str.startswith("v2 deployed, with")
+                           & (significance["compared_with"] == "CatBoost (tuned)")]
+        if len(cat) and cat.iloc[0]["ci95_low"] <= 0 <= cat.iloc[0]["ci95_high"]:
+            r = cat.iloc[0]
+            st.warning(f"**Honest result:** on the test months the deployed blend is **not** significantly "
+                       f"better than tuned CatBoost alone (difference {rs(r['mae_gain_lkr'])}, 95% interval "
+                       f"{rs(r['ci95_low'])} to {rs(r['ci95_high'])}). See *Why a blend?* below.")
+
+    with st.expander("Why a blend?"):
+        by_month = [c for c in selection.columns if c.startswith("mae_")]
+        show = selection.copy()
+        show["mode"] = show["mode"].map({"full": "With description", "structured": "Form only"})
+        show = show.rename(columns={"mode": "Inputs", "candidate": "Candidate",
+                                    "cv_mae_lkr": "Validation MAE (mean)",
+                                    **{c: f"MAE {c[4:]}" for c in by_month}})
+        st.dataframe(show, hide_index=True, width="stretch",
+                     column_config={c: st.column_config.NumberColumn(format="%,.0f")
+                                    for c in show.columns if "MAE" in c})
+        st.markdown(why_blend_text(selection))
+
+    with st.expander("Can you trust the ranges?"):
+        cov = pd.DataFrame([{"range": f"{'Form only' if k == 'structured' else 'With description'} · "
+                                      f"{p}% range",
+                             "promised": p / 100, "achieved": modes[k][f"test_coverage_{p}"]}
+                            for k in ["structured", "full"] for p in (50, 80)])
+        y = alt.Y("range:N", sort=None, title=None, axis=alt.Axis(labelLimit=260))
+        cov_chart = (alt.Chart(cov).mark_bar(color=ACCENT, cornerRadius=3).encode(
+                         x=alt.X("achieved:Q", title="Share of test ads with the real rent inside the range",
+                                 axis=alt.Axis(format="%"), scale=alt.Scale(domain=[0, 1])),
+                         y=y, tooltip=["range", alt.Tooltip("achieved:Q", format=".1%")])
+                     + alt.Chart(cov).mark_tick(color="#0f172a", thickness=3, size=30)
+                         .encode(x="promised:Q", y=y))
+        st.altair_chart(cov_chart, width="stretch", height=200)
+        st.caption("Black tick = what the range promises; blue bar = what happened on the test ads.")
 
     with st.expander("How were the models tested?"):
         st.markdown(
-            "- **Time split:** trained on ads posted before 1 Feb 2023, tested on ads from Feb–Apr 2023, "
-            "like using the model on future ads.\n"
-            "- **Tuning and selection** used only the training months, validating month by month "
+            "- **Time split:** trained on ads posted before 1 Feb 2023, tested on ads from Feb–Apr 2023.\n"
+            "- **Tuning and selection** used only the training months, month by month "
             "(train Sep–Oct → check Nov; Sep–Nov → Dec; Sep–Dec → Jan).\n"
             "- **Same budget:** Random Forest, LightGBM and CatBoost each tried "
             f"{meta['n_trials_per_model']} random settings on the same folds.\n"
             "- **Test used once**, after every choice had been made.\n"
             "- **Quality gate:** a new model replaces the old one only if it is more accurate "
-            "(see reports/gate_log.csv).")
+            "(reports/gate_log.csv).")
 
-# ------------------------------------------------------------------ footer
-st.divider()
-with st.expander("Model details"):
-    st.markdown(
-        f"- **Model version:** `{predictor.version}` (first 12 characters of the SHA-256 of "
-        "models/model.joblib; the same value as the API's /version and reports/gate_log.csv)\n"
-        f"- **Form only:** {plain['structured']} · **With description:** {plain['full']}\n"
-        f"- **Trained:** {meta['trained_at']} on {meta['n_train']:,} ads; tested on {meta['n_test']:,} ads\n"
-        f"- **Prices:** Feb 2023 rupees; CCPI-adjusted to {meta['ccpi_latest_month']} "
-        f"(× {meta['ccpi_factor_to_latest']:.4f})")
-st.caption(
-    "Based on advertised (asking) rents from ikman.lk, Sep 2022 – Apr 2023 "
-    "(Sri Lanka Property Ads Dataset, O. Mudannayake, Kaggle, ODC-By). Asking rents can differ from "
-    "agreed rents. The CCPI-adjusted figure applies the official Colombo Consumer Price Index (DCS) and is "
-    "an indicative estimate: general prices are not the same as rents. Not a valuation.")
+    st.divider()
+    st.caption(
+        f"Model version `{predictor.version}` (SHA-256 of models/model.joblib; same as the API's /version "
+        f"and reports/gate_log.csv) · trained {meta['trained_at'][:10]}.  \n"
+        "Data: Sri Lanka Property Ads Dataset (O. Mudannayake, Kaggle, ODC-By), ikman.lk asking rents "
+        "Sep 2022 – Apr 2023; Colombo Consumer Price Index (DCS). Not a valuation.")
+
+
+# ================================================================== NAVIGATION
+PAGES = {
+    "details": st.Page(page_details, title="Property details", icon=":material/home:",
+                       url_path="details", default=True),
+    "how": st.Page(page_how, title="How it's calculated", icon=":material/account_tree:", url_path="how"),
+    "estimate": st.Page(page_estimate, title="Your estimate", icon=":material/payments:",
+                        url_path="estimate"),
+    "performance": st.Page(page_performance, title="Model performance", icon=":material/insights:",
+                           url_path="performance"),
+}
+if __name__ == "__main__":       # Streamlit runs this file as __main__; tests can import the pages
+    nav = st.navigation(list(PAGES.values()), position="sidebar")
+    with st.sidebar:
+        st.markdown("### 🏠 Sri Lanka Rent Estimator")
+        model_line = (plain["full"] if plain["full"] == plain["structured"] else
+                      f"{plain['structured']} (form only) · {plain['full']} (with description)")
+        st.caption(f"**Model:** {model_line}  \n"
+                   f"Learned from {meta['n_rows']:,} ikman.lk ads, {meta['data_period']}.")
+    nav.run()

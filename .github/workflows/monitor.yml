@@ -1,0 +1,30 @@
+# MONITORING: every 6 hours (as in the MLOps workshop) and on demand.
+# Checks the live API is up, the model answers, and invalid input is still rejected.
+# A failed run makes GitHub email you: that is the alert.
+# Set the repository variable API_URL (Settings -> Secrets and variables -> Actions -> Variables).
+name: Monitor
+
+on:
+  schedule:
+    - cron: "0 */6 * * *"
+  workflow_dispatch:
+
+jobs:
+  check-live-api:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Health, version and a test prediction
+        env:
+          API_URL: ${{ vars.API_URL }}
+        run: |
+          if [ -z "$API_URL" ]; then echo "::warning::API_URL variable not set"; exit 0; fi
+          # a free Render service may be asleep: allow up to 3 minutes to wake up
+          curl -fsS --retry 6 --retry-delay 20 --retry-all-errors --max-time 60 "$API_URL/health"; echo
+          curl -fsS "$API_URL/version"; echo
+          curl -fsS -X POST "$API_URL/predict?explain=false" -H "Content-Type: application/json" \
+            -d '{"property_type":"Apartment","district":"Colombo","location":"Colombo 3","bedrooms":2,"bathrooms":2,"size_sqft":1200}'
+          echo
+          code=$(curl -s -o /dev/null -w "%{http_code}" -X POST "$API_URL/predict" \
+            -H "Content-Type: application/json" -d '{"property_type":"House","bedrooms":0}')
+          test "$code" = "422" && echo "invalid input correctly rejected"
+          curl -fsS "$API_URL/monitoring/summary"; echo

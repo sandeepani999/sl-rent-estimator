@@ -1,0 +1,55 @@
+# CONTINUOUS INTEGRATION: runs on every push and pull request.
+# Render deploys main ONLY after these checks pass (render.yaml: autoDeployTrigger: checksPass),
+# so a broken model or failing test can never reach production.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    name: Lint + tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+          cache: pip
+      - name: Install dependencies
+        run: pip install -r requirements.txt -r requirements-dev.txt
+      - name: Lint (ruff)
+        run: ruff check .
+      - name: Tests (data contract, predictor, API, gate, drift)
+        run: pytest
+
+  docker:
+    name: Build + smoke-test API image
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build image
+        run: docker build -t sl-rent-api .
+      - name: Start container
+        run: docker run -d -p 8000:8000 --name api sl-rent-api
+      - name: Wait for /health
+        run: |
+          for i in $(seq 1 30); do
+            curl -fs http://localhost:8000/health && exit 0
+            sleep 2
+          done
+          docker logs api
+          exit 1
+      - name: Smoke-test predictions
+        run: |
+          curl -fs -X POST http://localhost:8000/predict \
+            -H "Content-Type: application/json" \
+            -d '{"property_type":"House","district":"Colombo","location":"Dehiwala","bedrooms":3,"bathrooms":2,"size_sqft":1500,"land_perches":8}'
+          # an invalid request must be rejected with 422
+          code=$(curl -s -o /dev/null -w "%{http_code}" -X POST http://localhost:8000/predict \
+            -H "Content-Type: application/json" -d '{"property_type":"House","bedrooms":0}')
+          test "$code" = "422"

@@ -20,6 +20,7 @@ import numpy as np
 import pandas as pd
 
 from src.features import FLAGS, LABELS, TEXT_SCORE, ad_text, furnishing, text_flags
+from src.models import predict_member
 
 # Same domain rules as prepare_data.py step 5
 LIMITS = {
@@ -30,6 +31,7 @@ LIMITS = {
 }
 MAX_DESCRIPTION = 10_000               # characters
 MODE_NAMES = {"structured": "form only", "full": "with ad description"}
+DESCRIPTION_FACTOR = "Ad description text"   # one explanation factor for everything the text added
 
 
 class InvalidInput(ValueError):
@@ -109,20 +111,31 @@ class RentPredictor:
         return clean
 
     # ------------------------------------------------------------------ prediction
-    def _with_text(self, row: dict) -> tuple[dict, list]:
+    def _with_text(self, row: dict) -> tuple[dict, list, list]:
         """Full mode: add flags and furnishing found in the description (same rules as
-        training). Returns the updated row and the labels of what was detected."""
+        training). Returns the updated row, the labels of what was detected, and the
+        columns that the description changed (used to group the explanation)."""
         row = dict(row)
         text = ad_text("", row["description"])
-        detected = []
+        detected, changed = [], [TEXT_SCORE]
         for col, val in text_flags(text).items():
             if val and not row[col]:
                 row[col] = 1
                 detected.append(LABELS[col])
+                changed.append(col)
         if row["furnishing"] == "Not stated" and furnishing(text) != "Not stated":
             row["furnishing"] = furnishing(text)
             detected.append(f"Furnishing: {row['furnishing']}")
-        return row, detected
+            changed.append("furnishing")
+        return row, detected, changed
+
+    def _frame(self, rows: list[dict], mode: str):
+        """Model input table for rows of one mode (+ the text score in full mode)."""
+        prepared = [self._with_text(r) if mode == "full" else (r, [], []) for r in rows]
+        X = pd.DataFrame([r for r, _, _ in prepared])
+        if mode == "full":
+            X[TEXT_SCORE] = self.text_model.score([ad_text("", r["description"]) for r in rows])
+        return X, prepared
 
     def predict(self, rows: list[dict], explain: bool = False) -> list[dict]:
         """rows must already be validated. Returns one result dict per row, in order."""
@@ -131,19 +144,17 @@ class RentPredictor:
             idx = [i for i, r in enumerate(rows) if (r.get("description") is not None) == (mode == "full")]
             if not idx:
                 continue
-            prepared = [self._with_text(rows[i]) if mode == "full" else (rows[i], []) for i in idx]
-            X = pd.DataFrame([r for r, _ in prepared])
-            if mode == "full":
-                X[TEXT_SCORE] = self.text_model.score([ad_text("", rows[i]["description"]) for i in idx])
+            X, prepared = self._frame([rows[i] for i in idx], mode)
             model, info = self.models[mode], self.meta["modes"][mode]
             log_rent = model.predict_log(X)
             shap = model.shap_log(X) if explain else None
             for j, i in enumerate(idx):
-                out[i] = self._result(mode, info, log_rent[j], prepared[j][1],
-                                      None if shap is None else shap[j], model.features)
+                _, detected, changed = prepared[j]
+                out[i] = self._result(mode, info, log_rent[j], detected,
+                                      None if shap is None else shap[j], model.features, changed)
         return out
 
-    def _result(self, mode, info, log_rent, detected, shap, features) -> dict:
+    def _result(self, mode, info, log_rent, detected, shap, features, changed=()) -> dict:
         def band(q):            # calibrated range: log prediction +/- the error quantile
             return [round(float(np.expm1(log_rent - q)), 0), round(float(np.expm1(log_rent + q)), 0)]
 
@@ -161,13 +172,37 @@ class RentPredictor:
         if mode == "full":
             res["detected_in_description"] = detected
         if shap is not None:
+            # shap = the blend's SHAP values in log space (Ensemble.shap_log: each model's SHAP
+            # x its Ridge weight, summed). Everything the pasted description changed (text score
+            # + flags/furnishing found in it) is summed into ONE factor; SHAP values are additive.
+            factors = {}
+            for f, s in zip(features, shap, strict=True):
+                name = DESCRIPTION_FACTOR if f in changed else LABELS.get(f, f)
+                factors[name] = factors.get(name, 0.0) + float(s)
             # The model predicts log(rent), so a SHAP value s multiplies the rent by exp(s):
             # effect in % = (exp(s) - 1) x 100, relative to the average training ad.
-            pct = (np.exp(shap) - 1) * 100
-            top = sorted(zip(features, pct, strict=True), key=lambda t: -abs(t[1]))[:6]
-            res["top_factors"] = [{"feature": LABELS.get(f, f), "effect_pct": round(float(e), 1)}
-                                  for f, e in top]
+            top = sorted(factors.items(), key=lambda t: -abs(t[1]))[:6]
+            res["top_factors"] = [{"feature": f, "effect_pct": round(float(np.expm1(s) * 100), 1)}
+                                  for f, s in top]
         return res
 
     def predict_one(self, raw: dict, explain: bool = True) -> dict:
         return self.predict([self.validate(raw)], explain=explain)[0]
+
+    def breakdown(self, raw: dict) -> dict:
+        """Every step of one estimate, for the app's 'How it works' diagram.
+        Same code path as predict(); it also returns what each model predicted on its own."""
+        try:
+            row = self.validate(raw)
+        except InvalidInput as e:
+            return {"stopped": str(e)}
+        mode = "full" if row["description"] else "structured"
+        X, prepared = self._frame([row], mode)
+        model = self.models[mode]
+        members = [{"model": "LightGBM" if kind == "lightgbm" else "CatBoost", "weight": w,
+                    "rent": float(np.expm1(predict_member(kind, m, X[model.features])[0]))}
+                   for (kind, m), w in zip(model.members, model.weights, strict=True)]
+        return {"row": row, "mode": mode, "detected": prepared[0][1],
+                "text_score_rent": float(np.expm1(X[TEXT_SCORE][0])) if mode == "full" else None,
+                "members": members, "intercept": model.intercept,
+                "result": self.predict([row], explain=True)[0]}

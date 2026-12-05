@@ -1,4 +1,5 @@
 """The shared predictor: validation (data contract) and predictions in both serving modes."""
+import numpy as np
 import pytest
 
 from src.predictor import InvalidInput, RentPredictor
@@ -39,6 +40,28 @@ def test_description_mode(p):
     assert {"'Luxury'", "Brand new", "Air conditioning", "Servant / maid room"} <= found
     assert "Furnishing: Furnished" in found
     assert r["rent_feb2023"] != p.predict_one(HOUSE)["rent_feb2023"]   # the text changes the estimate
+
+
+def test_description_is_one_explanation_factor(p):
+    """Text score + flags found in the text are summed into one 'Ad description text' factor."""
+    names = [f["feature"] for f in p.predict_one({**HOUSE, "description": AD})["top_factors"]]
+    assert "Ad description text" in names
+    assert not {"'Luxury'", "Servant / maid room", "Ad description (wording)"} & set(names)
+    assert "Ad description text" not in [f["feature"] for f in p.predict_one(HOUSE)["top_factors"]]
+
+
+def test_breakdown_matches_prediction(p):
+    """The 'How it works' diagram shows the same numbers as the prediction itself."""
+
+    for raw in [HOUSE, {**HOUSE, "description": AD}]:
+        b = p.breakdown(raw)
+        blend = b["intercept"] + sum(m["weight"] * np.log1p(m["rent"]) for m in b["members"])
+        assert abs(np.expm1(blend) - b["result"]["rent_feb2023"]) < 1
+        assert b["result"]["rent_feb2023"] == p.predict_one(raw)["rent_feb2023"]
+
+
+def test_breakdown_stops_on_bad_input(p):
+    assert "land_perches" in p.breakdown({**HOUSE, "land_perches": 0})["stopped"]
 
 
 def test_empty_description_uses_form_model(p):

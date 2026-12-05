@@ -234,8 +234,11 @@ def candidates(b):
 selection, chosen = [], {}
 for mode, b in [("full", best), ("structured", best_struct)]:
     cands = candidates(b)
-    for name, (cv, *_rest) in cands.items():
-        selection.append({"mode": mode, "candidate": name, "cv_mae_lkr": round(cv, 1)})
+    for name, (cv, fold_preds, *_rest) in cands.items():
+        # mean CV score + the score in each validation month (is a winner better every month?)
+        selection.append({"mode": mode, "candidate": name, "cv_mae_lkr": round(cv, 1),
+                          **{f"mae_{month}": round(mae(va["y"], p), 1)
+                             for (month, _, va), p in zip(folds, fold_preds, strict=True)}})
     name = min(cands, key=lambda k: cands[k][0])
     cv, preds, weights, intercept = cands[name]
     # Calibrated ranges: absolute log errors on the MOST RECENT validation month (the fold

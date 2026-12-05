@@ -11,7 +11,7 @@ a containerised REST API, CI and drift monitoring.
 
 | | Link |
 |---|---|
-| 🌐 Web app (Streamlit dashboard: Estimate · How it works · Model comparison) | <https://sl-rent-estimator-cqcs8p9zc2uyshz3rqww9j.streamlit.app/> |
+| 🌐 Web app (Streamlit dashboard: Property details · How it is calculated · Your estimate · Model performance) | <https://sl-rent-estimator-cqcs8p9zc2uyshz3rqww9j.streamlit.app/> |
 | 🔌 REST API (FastAPI, Docker) | Built and smoke-tested by CI on every push; run locally with Docker (see below). Not publicly hosted: the free Render and Azure plans need a card or verification that was not available. |
 | 📊 Published dataset (Kaggle) | <https://www.kaggle.com/datasets/YOUR-USER/YOUR-DATASET> |
 
@@ -76,14 +76,14 @@ flowchart LR
 | **Experiment tracking** | `reports/metrics.csv` (all models), `reports/tuning_trials.csv` (every trial and fold), `reports/model_selection.csv`, `reports/significance.csv` |
 | **Model versioning + quality gate** | Model version = SHA-256 of the model file; `src/gate.py` promotes a challenger only if it beats the champion; decisions in `reports/gate_log.csv` |
 | **Serving** | FastAPI (`/health`, `/version`, `/predict`, `/predict/batch`, `/monitoring/summary`) in a non-root Docker container |
-| **CI** | GitHub Actions: ruff lint, 50 pytest tests, Docker build + smoke test on every push |
+| **CI** | GitHub Actions: ruff lint, 53 pytest tests (incl. the dashboard pages), Docker build + smoke test on every push |
 | **CD** | Streamlit Community Cloud redeploys the app from `main`; `render.yaml` is ready for an API host |
 | **Monitoring** | Structured JSON log per prediction; `/monitoring/summary`; scheduled health check every 6 h (`monitor.yml`); Evidently drift reports (`monitoring/drift_check.py`) |
 
 ## Project structure
 
 ```
-├── app.py                      Streamlit dashboard (estimate, flow diagram, model comparison)
+├── app.py                      Streamlit dashboard, 4 pages (form, animated flow, estimate, performance)
 ├── api/main.py                 FastAPI REST API
 ├── src/
 │   ├── prepare_data.py         cleaning, leakage-safe statistics, CCPI adjustment

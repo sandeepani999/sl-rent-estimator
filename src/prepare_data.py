@@ -22,7 +22,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from src.features import FLAGS, furnishing
+from src.features import FLAGS, ad_text, furnishing
 
 RAW = Path("data/raw/properties.csv")
 CCPI = Path("data/external/ccpi_monthly.csv")   # official Colombo Consumer Price Index (DCS, via CBSL)
@@ -128,9 +128,12 @@ def build(df):
     tr = (df["split"] == "train") & ~df["rps_outlier"]      # statistics: clean training rows only
 
     # 7. Features from the ad text (own feature engineering, rules in src/features.py)
-    #    text = lower-cased title + description. Also kept (locally) for the text model.
+    #    text = lower-cased title + description WITHOUT numbers or price phrases (ad_text:
+    #    many ads state their own rent, the leakage guard in src/features.py removes it).
+    #    Also kept (locally) for the text model.
     df["row_id"] = np.arange(len(df))
-    desc = (df["title"].fillna("") + " " + df["ad_description"].fillna("")).str.lower()
+    desc = pd.Series([ad_text(t, d) for t, d in zip(df["title"], df["ad_description"], strict=True)],
+                     index=df.index)
     df["text"] = desc
     df["furnishing"] = desc.apply(furnishing)
     for col, pattern in FLAGS.items():
@@ -175,6 +178,7 @@ def build(df):
             *FLAGS.keys(), "rent_lkr", "ccpi_at_post",
             "rent_const_feb2023", "rent_est_nov2026"]
     text = df[["row_id", "text"]].reset_index(drop=True)
+    df[["bedrooms", "bathrooms"]] = df[["bedrooms", "bathrooms"]].astype(int)   # whole numbers (1-10)
     outliers = df.loc[df["rps_outlier"], keep].reset_index(drop=True)    # test months only
     df = df.loc[~df["rps_outlier"], keep].reset_index(drop=True)
     print(f"\nFinal dataset: {len(df):,} rows x {len(df.columns)} columns "

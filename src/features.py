@@ -58,9 +58,30 @@ LABELS = {                               # readable names for explanations
 }
 
 
+# LEAKAGE GUARD: about 1 ad in 9 states its own rent in the text ("Rs. 75,000/=", "75k",
+# "1.5 lakhs per month"). A text model could simply read the answer, which is impossible for a
+# real user who wants the rent estimated. So every number and every price word is removed
+# BEFORE any text feature (TF-IDF text score, keyword flags, furnishing) is computed.
+PRICE_WORDS = re.compile(
+    r"\b(?:rs|lkr|rupees?|lakhs?|lacs?|mn|millions?|thousands?|k|price|rent\s+is|rental\s+is"
+    r"|per\s+month|monthly|months?|p\s*/\s*m|pm)\b|/\s*=|/\s*-")
+
+
+def strip_prices(text: str) -> str:
+    """Lower-cased text without numbers and price phrases. Idempotent (safe to apply twice).
+    '2 storey' becomes 'two storey' first, so the two-storey keyword still works."""
+    t = str(text).lower()
+    t = re.sub(r"2\s*(?=stor)", "two ", t)          # same matches as the old "2\s*stor" rule
+    t = re.sub(r"\d+(?:[.,]\d+)*", " ", t)          # every number, incl. 75,000 and 1.5
+    t = PRICE_WORDS.sub(" ", t)
+    return re.sub(r"\s+", " ", t).strip()
+
+
 def ad_text(title, description) -> str:
-    """The text every text feature is computed from: lower-cased title + description."""
-    return f"{title or ''} {description or ''}".lower()
+    """The text every text feature is computed from: title + description, lower-cased,
+    with numbers and price phrases removed (see strip_prices)."""
+    parts = [x if isinstance(x, str) else "" for x in (title, description)]   # NaN/None -> ""
+    return strip_prices(" ".join(parts))
 
 
 def furnishing(text: str) -> str:

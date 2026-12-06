@@ -33,3 +33,24 @@ def test_serving_matches_training():
         batch = texts.str.contains(pattern, regex=True).astype(int).tolist()
         single = [text_flags(t)[col] for t in texts]
         assert batch == single, col
+
+
+def test_prices_and_numbers_removed():
+    t = ad_text("House for rent", "Rent Rs. 75,000/= per month, 1.5 lakhs, 75k, LKR 80000 monthly")
+    assert not any(ch.isdigit() for ch in t)
+    for word in ["rs", "lakhs", "lkr", "per month", "monthly", "/="]:
+        assert word not in t.split() and word not in t
+
+
+def test_two_storey_still_found_after_numbers_are_removed():
+    r"""'2 storey' is rewritten as 'two storey' BEFORE numbers are stripped, so the keyword
+    still matches (and matches exactly what the old '2\s*stor' rule matched)."""
+    for text in ["2 storey house", "02 storied house", "2storey house", "two storey house"]:
+        assert text_flags(ad_text("", text))["kw_two_storey"] == 1, text
+    assert text_flags(ad_text("", "2 floors"))["kw_two_storey"] == 0    # old rule: no match either
+
+
+def test_flags_same_with_or_without_the_price():
+    a = text_flags(ad_text("", "Luxury 2 storey house, A/C, garage. Rs. 150,000 per month"))
+    b = text_flags(ad_text("", "Luxury 2 storey house, A/C, garage."))
+    assert a == b and a["kw_two_storey"] and a["has_ac"] and a["has_parking"]

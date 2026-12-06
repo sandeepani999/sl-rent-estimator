@@ -1,4 +1,4 @@
-# Data Card – Sri Lanka Residential Rents, Inflation-Adjusted (ikman.lk ads 2022–23 + CCPI)
+# Data Card – Sri Lanka Rental Prices 2022-23 (CCPI-adjusted)
 
 ## Summary
 Each row is one **house or apartment rental advertisement** posted on ikman.lk, a major Sri Lankan
@@ -18,8 +18,8 @@ No missing values; `row_id` is unique.
 ## Licence and citation
 Released under the **Open Data Commons Attribution License (ODC-By) v1.0**, the same licence as
 the source. If you use it, credit both:
-- this dataset: &lt;Your name&gt; (2026). *Sri Lanka Residential Rents, Inflation-Adjusted
-  (ikman.lk ads 2022–23 + CCPI)*. Kaggle. &lt;Kaggle URL&gt;. Code: https://github.com/sandeepani999/sl-rent-estimator
+- this dataset: Nawarathna, M. G. R. S. (2026). *Sri Lanka Rental Prices 2022-23 (CCPI-adjusted)*
+  [Data set]. Kaggle. https://www.kaggle.com/datasets/rashminawarathna/sri-lanka-rental-prices-2022-23-ccpi-adjusted. Code: https://github.com/sandeepani999/sl-rent-estimator
 - the source: Oshan Mudannayake. (2022). *Sri Lanka Property Ads Dataset* [Data set]. Kaggle.
   https://doi.org/10.34740/KAGGLE/DS/2369689
 
@@ -141,8 +141,8 @@ The examples are one real row (`row_id` 7203: a 3-bedroom house in Dehiwala, Jan
 - The CCPI "Housing, Water, Electricity, Gas and Other Fuels" group was **not** used because it is
   dominated by utility tariffs, which moved very differently from rents.
 - Heavily weighted towards Colombo and Gampaha; other districts have few ads.
-- The November 2026 CCPI value (211.6) was taken from a news report of the CBSL release, not from
-  the CBSL document itself; `ccpi_monthly.csv` records this. It affects only `rent_est_nov2026`.
+- November 2026 CCPI value (211.6) taken from a press report of the CBSL release; consistent with
+  the CBSL's published monthly changes. It affects only `rent_est_nov2026`.
 - Amenity and keyword flags come from pattern matching and can miss or misread some ads
   (e.g. "no parking" still sets `has_parking`).
 

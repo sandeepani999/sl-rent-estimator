@@ -1,9 +1,9 @@
 mode,candidate,cv_mae_lkr,mae_2022-11,mae_2022-12,mae_2023-01
-full,LightGBM,40101.7,46954.5,36344.8,37005.7
-full,CatBoost,39807.5,47575.0,35680.9,36166.7
-full,Average of LightGBM + CatBoost,39441.9,46503.1,35646.8,36176.0
-full,"Stacked (Ridge on LightGBM, CatBoost)",39279.4,46227.2,35452.2,36158.8
-structured,LightGBM,41676.0,46421.2,39687.1,38919.6
-structured,CatBoost,42262.1,48260.2,39444.4,39081.8
-structured,Average of LightGBM + CatBoost,41346.0,46568.7,39057.6,38411.6
-structured,"Stacked (Ridge on LightGBM, CatBoost)",41116.7,46301.4,38838.3,38210.3
+full,LightGBM,39413.5,46707.2,35329.2,36203.9
+full,CatBoost,39388.5,47411.0,34837.3,35917.2
+full,Average of LightGBM + CatBoost,38826.8,46212.6,34637.6,35630.2
+full,"Stacked (Ridge on LightGBM, CatBoost)",38758.6,45860.5,34635.6,35779.8
+structured,LightGBM,41677.5,46420.5,39526.0,39085.9
+structured,CatBoost,41941.5,47263.7,39240.5,39320.3
+structured,Average of LightGBM + CatBoost,41133.1,45886.2,38826.5,38686.6
+structured,"Stacked (Ridge on LightGBM, CatBoost)",40901.2,45565.6,38676.6,38461.5

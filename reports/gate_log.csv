@@ -1,3 +1,4 @@
 time_utc,decision,champion_version,challenger_version,reason
 2026-12-05T13:54:34+00:00,INIT,0da28b086adc,-,registered existing model as champion
 2026-12-05T17:16:03+00:00,PROMOTE,0da28b086adc,8050a11afbc7,"MAE improved Rs 41,318 -> Rs 39,334, R2 0.729 -> 0.752"
+2026-12-05T23:42:57+00:00,PROMOTE (override),8050a11afbc7,a738de4d84b4,"OVERRIDE: leakage fix: the previous champion's text features could read rents stated in the ads (about 1 in 9); retrained with numbers and prices removed. Its test scores were not measurably inflated (with description MAE Rs 36,622 -> 36,527), and form-only MAE rose Rs 261 (95% CI Rs 26-471, different tuned settings) | gate said: MAE not better (champion Rs 39,334, challenger Rs 39,595)"

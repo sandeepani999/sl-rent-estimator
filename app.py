@@ -153,8 +153,8 @@ def page_details():
                 "Ad description", key="description", **keep, max_chars=10_000,
                 placeholder="Paste the ad text for a sharper estimate, e.g. Brand new luxury "
                             "two-storey house with servant room, A/C, hot water ...",
-                help="Used only for this estimate; it is not stored. A keyword ticked above and also "
-                     "found here counts once.")
+                help="Used only for this estimate; it is not stored. Numbers and prices in it are "
+                     "ignored. A keyword ticked above and also found here counts once.")
 
         if is_outdated():
             st.caption(":material/update: Inputs changed since the last estimate.")
@@ -327,8 +327,12 @@ def page_estimate():
         f["direction"] = f["effect_pct"].map(lambda e: "raises" if e > 0 else "lowers")
         base = alt.Chart(f).encode(y=alt.Y("feature:N", sort=None, title=None,
                                            axis=alt.Axis(labelLimit=260, labelFontSize=13)))
+        # pad the x-range by 25% on each used side, so the +x% / -x% labels never hit the axis labels
+        lo, hi = min(0.0, f["effect_pct"].min()), max(0.0, f["effect_pct"].max())
+        pad = 0.25 * (hi - lo)
         bars = base.mark_bar(cornerRadius=3).encode(
-            x=alt.X("effect_pct:Q", title="Effect compared with an average ad (%)"),
+            x=alt.X("effect_pct:Q", title="Effect compared with an average ad (%)",
+                    scale=alt.Scale(domain=[lo - pad if lo < 0 else 0, hi + pad if hi > 0 else 0])),
             color=alt.Color("direction:N", scale=alt.Scale(domain=["raises", "lowers"],
                                                            range=[ACCENT, GREY_LIGHT]), legend=None),
             tooltip=["feature", alt.Tooltip("effect_pct:Q", format="+.1f", title="effect %")])
@@ -460,7 +464,7 @@ def page_performance():
                                         label_visibility="collapsed", key="perf_group")
         g = m[m["inputs"] == group].sort_values("MAE_LKR")
         bars = alt.Chart(g).mark_bar(cornerRadius=3).encode(
-            x=alt.X("MAE_LKR:Q", title="Average error per ad (Rs) – shorter is better",
+            x=alt.X("MAE_LKR:Q", title="Average error per ad (Rs), lower is better",
                     axis=alt.Axis(format=",.0f")),
             y=alt.Y("label:N", sort=None, title=None, axis=alt.Axis(labelLimit=260, labelFontSize=13)),
             color=alt.Color("role:N", scale=alt.Scale(domain=["deployed", "other"],
@@ -535,6 +539,9 @@ def page_performance():
             "- **Same budget:** Random Forest, LightGBM and CatBoost each tried "
             f"{meta['n_trials_per_model']} random settings on the same folds.\n"
             "- **Test used once**, after every choice had been made.\n"
+            "- **No price in the text:** about 1 ad in 9 states its own rent in the description. Every "
+            "number and price word (Rs, lakhs, 75k, per month ...) is removed before the text is used, "
+            "in training and in the app, so the model cannot simply read the answer.\n"
             "- **Quality gate:** a new model replaces the old one only if it is more accurate "
             "(reports/gate_log.csv).")
 

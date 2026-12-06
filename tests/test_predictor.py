@@ -141,6 +141,15 @@ def test_monotonic_sanity(p):
     assert colombo7 > kurunegala["rent_feb2023"]
 
 
+def test_stated_price_in_description_is_ignored(p):
+    """Leakage guard: two descriptions that differ ONLY in the stated price give the same estimate."""
+    cheap = "Luxury two storey house, A/C, hot water. Rent Rs. 45,000/= per month. Call 0771234567"
+    dear = "Luxury two storey house, A/C, hot water. Rent Rs. 450,000/= per month. Call 0779876543"
+    other = "Luxury two storey house, A/C, hot water. Rent Rs. 4.5 lakhs per month. Call 0112345678"
+    est = {p.predict_one({**HOUSE, "description": d})["rent_feb2023"] for d in [cheap, dear, other]}
+    assert len(est) == 1
+
+
 @pytest.mark.parametrize("desc, mode", [
     ("", "form only"), ("   \n\t ", "form only"),
     ("කොළඹ නිවසක් කුලියට. කාමර තුනක්.", "with ad description"),       # Sinhala only

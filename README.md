@@ -1,6 +1,6 @@
 # 🏠 Sri Lanka Rent Estimator
 
-> CM3720 Machine Learning – Continuous Assessment · <Your name> · <Index number>
+> CM3720 Machine Learning – Continuous Assessment · Nawarathna M.G.R.S. · 235524F
 
 Estimates the monthly rent of a house or apartment in Sri Lanka from its type, location, size,
 rooms, furnishing and amenities, and (optionally) the text of the ad. Trained on 16,366 cleaned
@@ -13,7 +13,7 @@ a containerised REST API, CI and drift monitoring.
 |---|---|
 | 🌐 Web app (Streamlit dashboard: Property details · How it is calculated · Your estimate · Model performance) | <https://sl-rent-estimator-cqcs8p9zc2uyshz3rqww9j.streamlit.app/> |
 | 🔌 REST API (FastAPI, Docker) | Built and smoke-tested by CI on every push; run locally with Docker (see below). Not publicly hosted: the free Render and Azure plans need a card or verification that was not available. |
-| 📊 Published dataset (Kaggle) | <https://www.kaggle.com/datasets/YOUR-USER/YOUR-DATASET> |
+| 📊 Published dataset (Kaggle) | <https://www.kaggle.com/datasets/rashminawarathna/sri-lanka-rental-prices-2022-23-ccpi-adjusted> |
 
 ## Results (test set: 5,626 ads from Feb–Apr 2023, never seen in training or tuning)
 

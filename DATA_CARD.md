@@ -1,10 +1,27 @@
 # Data Card – Sri Lanka Residential Rents, Inflation-Adjusted (ikman.lk ads 2022–23 + CCPI)
 
 ## Summary
-Each row is one **house or apartment rental advertisement** posted on ikman.lk, Sri Lanka's
-largest classifieds platform, between September 2022 and April 2023. Each rent is also expressed
+Each row is one **house or apartment rental advertisement** posted on ikman.lk, a major Sri Lankan
+classifieds platform, between September 2022 and April 2023. Each rent is also expressed
 in **constant February 2023 prices** using the official Colombo Consumer Price Index (CCPI), and
 as an **indicative November 2026 estimate**.
+
+## Files
+| File | Rows × columns | What it is |
+|---|---|---|
+| `rentals_clean.csv` | 16,366 × 33 | The dataset: cleaned rental ads with a `split` column (train/test) |
+| `test_outliers.csv` | 52 × 33 | Test-month ads removed by the rent-per-sqft filter, kept for a sensitivity check |
+| `ccpi_monthly.csv` | 10 × 5 | The monthly CCPI values used, with the method and source of each |
+
+No missing values; `row_id` is unique.
+
+## Licence and citation
+Released under the **Open Data Commons Attribution License (ODC-By) v1.0**, the same licence as
+the source. If you use it, credit both:
+- this dataset: &lt;Your name&gt; (2026). *Sri Lanka Residential Rents, Inflation-Adjusted
+  (ikman.lk ads 2022–23 + CCPI)*. Kaggle. &lt;Kaggle URL&gt;. Code: https://github.com/sandeepani999/sl-rent-estimator
+- the source: Oshan Mudannayake. (2022). *Sri Lanka Property Ads Dataset* [Data set]. Kaggle.
+  https://doi.org/10.34740/KAGGLE/DS/2369689
 
 ## Sources
 | Part | Source | Licence / terms |
@@ -21,7 +38,7 @@ as an **indicative November 2026 estimate**.
 | Downloaded | 2026-12-04 23:26 (Asia/Colombo) |
 | Raw file | `properties.csv`, **229,385,525 bytes**, 203,874 rows × 26 columns |
 | SHA-256 | `30f0c910fa04b4a7ea8535ab79c5e59a4a2c4c7440b84231e17440ddff2a6c97` (CRC-32 `7bedd6b1`, matches the zip entry) |
-| Posting dates covered | 2022-09-07 to 2023-04-01 (UTC) |
+| Posting dates covered | Raw file: 2022-09-07 to 2023-04-01 (UTC). This dataset: 2022-09-15 to 2023-04-02 (Asia/Colombo) |
 | Inflation data | `data/external/ccpi_monthly.csv`: DCS Colombo Consumer Price Index from CBSL releases (source per month in the file) |
 | Code | `src/prepare_data.py` and `src/features.py` (exact version: `git log -1 -- src/prepare_data.py`); `python -m src.prepare_data` rebuilds every file from the raw file |
 
@@ -35,7 +52,7 @@ Lineage, raw → published (from `reports/cleaning_log.csv`):
 | Exact duplicate ads removed | 20,994 |
 | Reposted units removed (earliest kept) | 16,776 |
 | Impossible values removed | 16,523 |
-| Extreme rent/sqft removed (training cut-offs) | **16,366** |
+| Extreme rent/sqft removed (training cut-offs; 105 training ads removed, 52 test ads moved to `test_outliers.csv`) | **16,366** |
 
 To verify a copy: `certutil -hashfile data\raw\properties.csv SHA256` (Windows) or
 `sha256sum data/raw/properties.csv` must print the SHA-256 above.
@@ -44,10 +61,18 @@ Ad text, titles, addresses, user IDs and phone numbers are **not** included; onl
 fields and yes/no flags derived from the text are kept. The model's text component (TF-IDF +
 Ridge) is trained locally from the raw Kaggle file; the ad text itself is never published.
 
+**Price removal (target-leakage guard).** About 1 ad in 9 (1,897 of 16,366) states its own rent
+in the text, e.g. "Rs. 75,000/=" or "1.5 lakhs per month". Before **any** text-derived value is
+computed (the furnishing and amenity/keyword flags below, and the text model), every number and
+every price word (Rs, LKR, rupees, lakh(s), k, million, thousand, price, rent is, per month,
+monthly, /=, ...) is removed (`strip_prices` in `src/features.py`). The app and the API apply the
+same function to a pasted description. Compared with the earlier extraction this changed 26 flag
+values in the published file (e.g. "1ac" is now read as A/C once the number is removed).
+
 ## Size
 - Raw property ads: 203,874 → house + apartment rentals: 22,400 → **final: 16,366 rows, 33 columns**
 - Time-based split (column `split`): **train 10,740** ads (Sep 2022 – Jan 2023), **test 5,626** ads (Feb – Apr 2023)
-- 12,285 houses, 4,081 apartments; 89 location groups; mostly Colombo (13,263) and Gampaha (1,716)
+- 12,285 houses, 4,081 apartments; 22 districts, 89 location groups; mostly Colombo (13,263) and Gampaha (1,716)
 
 ## Cleaning applied (rows removed)
 | Step | Removed |
@@ -57,7 +82,7 @@ Ridge) is trained locally from the raw Kaggle file; the ad text itself is never 
 | Exact duplicate ads (same text) | 924 |
 | Reposted units (same type, location, rooms, size, land, rent) | 4,218 |
 | Impossible values (rent < Rs 5,000 or > Rs 3 M; rooms outside 1–10; size outside 150–20,000 sqft; land outside 1–400 perches) | 253 |
-| Extreme rent per sqft (outside the 0.5%–99.5% range of **training** ads: Rs 4–647 per sqft) | 157 |
+| Extreme rent per sqft (outside the 0.5%–99.5% range of **training** ads: Rs 4–647 per sqft): 105 training ads removed, 52 test ads moved to `test_outliers.csv` | 157 |
 
 The 52 **test-month** ads removed by the rent-per-sqft filter are published separately in
 `data/processed/test_outliers.csv` (same columns). They are not used for training or the main
@@ -87,8 +112,8 @@ November 2022 ≈ 187.0; the spliced value is 187.3 (0.15% difference).
 ## Columns
 | Column | Type | Description | Example |
 |---|---|---|---|
-| row_id | int | Stable row identifier (links to the local text file used for training) | 1042 |
-| posted | datetime | When the ad was posted (Asia/Colombo) | 2023-01-14 10:22 |
+| row_id | int | Row identifier (also links to the ad-text file used for training, which is **not** published) | 7203 |
+| posted | datetime | When the ad was posted, Asia/Colombo time (+05:30) | 2023-01-01 06:06:04+05:30 |
 | posted_month | text | Year-month of posting | 2023-01 |
 | split | text | `train` (before 1 Feb 2023) or `test` (from 1 Feb 2023) | train |
 | property_type | text | House or Apartment | House |
@@ -97,14 +122,16 @@ November 2022 ≈ 187.0; the spliced value is 187.3 (0.15% difference).
 | bedrooms | int | Number of bedrooms | 3 |
 | bathrooms | int | Number of bathrooms | 2 |
 | size_sqft | float | Floor area in sqft | 1500 |
-| land_perches | float | Land size (0 for apartments) | 8 |
-| furnishing | text | Furnished / Semi-furnished / Unfurnished / Not stated (from ad text) | Furnished |
-| has_ac, has_parking, has_pool, has_gym, has_hot_water, has_garden | 0/1 | Amenity mentioned in the ad text | 1 |
-| kw_luxury, kw_sea_view, kw_brand_new, kw_upstairs, kw_ground_floor, kw_servant_room, kw_office_use, kw_two_storey, kw_annex, kw_security, kw_lift | 0/1 | Keyword mentioned in the ad text (patterns in `src/features.py`) | 0 |
-| rent_lkr | float | **Advertised monthly rent (Rs)** | 70000 |
-| ccpi_at_post | float | CCPI (2021=100) in the posting month | 188.60 |
-| rent_const_feb2023 | float | **Target**: rent in February 2023 prices | 70000 |
-| rent_est_nov2026 | float | Indicative rent in November 2026 prices | 78164 |
+| land_perches | float | Land size (0 for apartments) | 7 |
+| furnishing | text | Furnished / Semi-furnished / Unfurnished / Not stated (from ad text) | Not stated |
+| has_ac, has_parking, has_pool, has_gym, has_hot_water, has_garden | 0/1 | Amenity mentioned in the ad text, after numbers and prices are removed | has_parking = 1 |
+| kw_luxury, kw_sea_view, kw_brand_new, kw_upstairs, kw_ground_floor, kw_servant_room, kw_office_use, kw_two_storey, kw_annex, kw_security, kw_lift | 0/1 | Keyword mentioned in the ad text, after numbers and prices are removed (patterns in `src/features.py`) | kw_two_storey = 1 |
+| rent_lkr | float | **Advertised monthly rent (Rs)**, in the prices of the posting month | 77500 |
+| ccpi_at_post | float | CCPI (2021=100) in the posting month | 188.6 |
+| rent_const_feb2023 | float | **Target**: rent in February 2023 prices (77,500 × 189.5 / 188.6) | 77870 |
+| rent_est_nov2026 | float | Indicative rent in November 2026 prices (× 1.1166) | 86951 |
+
+The examples are one real row (`row_id` 7203: a 3-bedroom house in Dehiwala, January 2023).
 
 ## Known limitations
 - **Asking** prices, not agreed rents.
@@ -114,6 +141,8 @@ November 2022 ≈ 187.0; the spliced value is 187.3 (0.15% difference).
 - The CCPI "Housing, Water, Electricity, Gas and Other Fuels" group was **not** used because it is
   dominated by utility tariffs, which moved very differently from rents.
 - Heavily weighted towards Colombo and Gampaha; other districts have few ads.
+- The November 2026 CCPI value (211.6) was taken from a news report of the CBSL release, not from
+  the CBSL document itself; `ccpi_monthly.csv` records this. It affects only `rent_est_nov2026`.
 - Amenity and keyword flags come from pattern matching and can miss or misread some ads
   (e.g. "no parking" still sets `has_parking`).
 
